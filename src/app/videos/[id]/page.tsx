@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { VideoDetailSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { formatBytes, formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
+import { formatBytes, formatDate, formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { getExtension } from "@/lib/video-types";
@@ -36,7 +36,7 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
     { label: "Size", value: formatBytes(video.sizeBytes) },
     { label: "Format", value: format },
     { label: "Downloads", value: video.downloadCount.toLocaleString("en") },
-    { label: "Uploaded", value: formatDateTime(video.createdAt) },
+    { label: "Uploaded", value: formatDate(video.createdAt), title: formatDateTime(video.createdAt) },
   ];
 
   return (
@@ -72,7 +72,9 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
             {facts.map((fact) => (
               <div key={fact.label} className="rounded-lg bg-muted/50 px-3 py-2.5">
                 <dt className="text-xs text-muted-foreground">{fact.label}</dt>
-                <dd className="mt-0.5 truncate text-sm font-medium">{fact.value}</dd>
+                <dd className="mt-0.5 truncate text-sm font-medium" title={fact.title}>
+                  {fact.value}
+                </dd>
               </div>
             ))}
           </dl>
@@ -86,9 +88,9 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
               <Download className="size-5" aria-hidden />
               Download ({formatBytes(video.sizeBytes)})
             </a>
-            <p className="text-xs text-pretty text-muted-foreground sm:max-w-64">
-              Saved as <span className="font-medium break-all">{video.fileName}</span>. If the download stops, your
-              browser can resume it.
+            <p className="text-xs text-pretty break-words text-muted-foreground sm:max-w-72">
+              Saved as <span className="font-medium">{video.fileName}</span>. If the download stops, your browser can
+              resume it.
             </p>
           </div>
         </div>

@@ -35,11 +35,28 @@ export function formatRelativeTime(date: Date, now: Date = new Date()): string {
   return "just now";
 }
 
-const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+// Server-rendered, so times would show in the server's time zone (UTC on Vercel).
+// Dates and relative times ("3 hours ago") avoid confusing anyone about that.
+const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+// (timeZoneName can't be combined with dateStyle/timeStyle, so list the fields.)
+const dateTimeFormatter = new Intl.DateTimeFormat("en", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "UTC",
+  timeZoneName: "short",
+});
 
-/** "Dec 1, 2026, 9:41 AM" */
-export function formatDateTime(date: Date): string {
+/** "Dec 1, 2026" */
+export function formatDate(date: Date): string {
   return dateFormatter.format(date);
+}
+
+/** "Dec 1, 2026, 9:41 AM UTC" */
+export function formatDateTime(date: Date): string {
+  return dateTimeFormatter.format(date);
 }
 
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
