@@ -6,6 +6,7 @@ import { POST as completeUpload } from "@/app/api/uploads/[id]/complete/route";
 import { POST as startUpload } from "@/app/api/uploads/route";
 import { videoChunks, videos } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
+import { createWorkspace } from "@/lib/workspaces";
 import { MiB, TEST_BOT_TOKEN, TEST_CHAT_ID } from "./helpers/constants";
 import { createTestDb, insertUser } from "./helpers/db";
 import { createFakeTelegram } from "./helpers/fake-telegram";
@@ -33,26 +34,30 @@ afterAll(async () => {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it("uploads a video to the Telegram group in chunks", async () => {
+it("uploads a file into a workspace in parts (members only)", async () => {
   const uploader = await insertUser(testDb.db);
+  const { id: workspaceId } = await createWorkspace(uploader.id, { name: "Friends" });
   vi.mocked(getSessionUser).mockResolvedValue(uploader);
 
   // 2.5 MB with 1 MB chunks → 3 chunks, the last one partial.
   const original = new Uint8Array(randomBytes(2.5 * MiB));
 
-  // 1. Start the upload.
-  const started = await startUpload(
-    new Request("http://localhost/api/uploads", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Holiday",
-        fileName: "holiday.mp4",
-        mimeType: "video/mp4",
-        sizeBytes: original.byteLength,
+  // 1. Start the upload, into the uploader's workspace.
+  const start = (body: Record<string, unknown>) =>
+    startUpload(
+      new Request("http://localhost/api/uploads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
       }),
-    }),
-  );
+    );
+  const details = { title: "Holiday", fileName: "holiday.mp4", mimeType: "video/mp4", sizeBytes: original.byteLength };
+
+  // Someone who isn't a member can't upload into the workspace.
+  vi.mocked(getSessionUser).mockResolvedValueOnce(await insertUser(testDb.db, "Outsider"));
+  expect((await start({ ...details, workspaceId })).status).toBe(404);
+
+  const started = await start({ ...details, workspaceId });
   expect(started.status).toBe(201);
   const { videoId, chunkSize, totalChunks } = (await started.json()) as {
     videoId: string;
@@ -118,4 +123,5 @@ it("uploads a video to the Telegram group in chunks", async () => {
   expect(video.status).toBe("ready");
   expect(video.sizeBytes).toBe(original.byteLength);
   expect(video.userId).toBe(uploader.id);
+  expect(video.workspaceId).toBe(workspaceId);
 });

@@ -15,11 +15,9 @@ export async function createTestDb() {
 export type TestDb = Awaited<ReturnType<typeof createTestDb>>["db"];
 
 export async function insertUser(db: TestDb, name = "Test User"): Promise<SessionUser> {
-  const user = {
-    id: crypto.randomUUID(),
-    name,
-    email: `${crypto.randomUUID()}@example.com`,
-  };
-  await db.insert(schema.user).values(user);
+  const id = crypto.randomUUID();
+  const username = `user_${id.slice(0, 8)}`;
+  const user = { id, name, email: `${id}@example.com`, username };
+  await db.insert(schema.user).values({ ...user, displayUsername: username });
   return user;
 }

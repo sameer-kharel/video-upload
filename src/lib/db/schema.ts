@@ -1,6 +1,8 @@
 // Database schema. Relative imports only: drizzle-kit loads this file directly.
+import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   index,
   integer,
   pgEnum,
@@ -8,11 +10,56 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
+
+/**
+ * A workspace is a shared space: its members can see and download every file in it.
+ * Every user also has one private "Personal" workspace (is_personal) that only they can see.
+ */
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    isPersonal: boolean("is_personal").notNull().default(false),
+    /** Secret part of the invite link (/join/<code>). Resetting it disables old links. */
+    inviteCode: text("invite_code").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("workspaces_owner_id_idx").on(table.ownerId),
+    // At most one Personal workspace per user.
+    uniqueIndex("workspaces_one_personal_per_owner").on(table.ownerId).where(sql`${table.isPersonal}`),
+  ],
+);
+
+export const workspaceRole = pgEnum("workspace_role", ["owner", "member"]);
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: workspaceRole("role").notNull().default("member"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index("workspace_members_user_id_idx").on(table.userId),
+  ],
+);
 
 export const videoStatus = pgEnum("video_status", ["uploading", "ready", "failed"]);
 
@@ -23,6 +70,10 @@ export const videos = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Only members of this workspace can see and download the file. */
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     description: text("description"),
     fileName: text("file_name").notNull(),
@@ -38,10 +89,15 @@ export const videos = pgTable(
   (table) => [
     index("videos_status_created_at_idx").on(table.status, table.createdAt.desc()),
     index("videos_user_id_idx").on(table.userId),
+    index("videos_workspace_status_created_at_idx").on(
+      table.workspaceId,
+      table.status,
+      table.createdAt.desc(),
+    ),
   ],
 );
 
-/** One row per piece of a video. Each piece is one document in the Telegram group. */
+/** One row per piece of a file. Each piece is one document in the storage group. */
 export const videoChunks = pgTable(
   "video_chunks",
   {
@@ -62,5 +118,6 @@ export const videoChunks = pgTable(
   (table) => [primaryKey({ columns: [table.videoId, table.chunkIndex] })],
 );
 
+export type Workspace = typeof workspaces.$inferSelect;
 export type Video = typeof videos.$inferSelect;
 export type VideoChunk = typeof videoChunks.$inferSelect;

@@ -31,13 +31,13 @@ export async function handleRoute(handler: () => Promise<Response>): Promise<Res
         const retryAfter = Math.max(1, Math.ceil(error.retryAfter ?? 5));
         return jsonError(
           429,
-          `Telegram is rate-limiting. Retry in ${retryAfter} s.`,
+          `The server is busy. Retrying in ${retryAfter} s.`,
           { retryAfter },
           { "Retry-After": String(retryAfter) },
         );
       }
       console.error(error.message); // Telegram errors never contain the bot token.
-      return jsonError(502, "Telegram storage didn't respond properly. Please try again.");
+      return jsonError(502, "Storage didn't respond properly. Please try again.");
     }
 
     console.error("Unexpected error:", error);
@@ -47,6 +47,15 @@ export async function handleRoute(handler: () => Promise<Response>): Promise<Res
         ? error.message
         : "Something went wrong on our side. Please try again.";
     return jsonError(500, message);
+  }
+}
+
+/** Parses a JSON body, or throws a 400 with a friendly message. */
+export async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw new HttpError(400, "Send the details as JSON.");
   }
 }
 

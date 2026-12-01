@@ -1,10 +1,13 @@
 import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
+import { username } from "better-auth/plugins";
 import { APP_NAME } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { account, session, user, verification } from "@/lib/db/schema";
 import { getAuthEnv, getAuthSecret } from "@/lib/env";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
 /**
  * BETTER_AUTH_URL is optional:
@@ -51,6 +54,24 @@ function createAuth() {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
+    },
+    // Usernames (3–30 letters, numbers, "_" or "."; stored lowercase) so people
+    // can sign in with them and be added to workspaces by them.
+    plugins: [username({ minUsernameLength: 3, maxUsernameLength: 30 })],
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (newUser) => {
+            if (typeof newUser.username !== "string" || !newUser.username) {
+              throw new APIError("BAD_REQUEST", { message: "Choose a username.", code: "USERNAME_REQUIRED" });
+            }
+          },
+          // Everyone starts with a private Personal workspace.
+          after: async (createdUser) => {
+            await ensurePersonalWorkspace(createdUser.id);
+          },
+        },
+      },
     },
   });
 }

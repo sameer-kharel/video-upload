@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut } from "lucide-react";
+import { LogOut, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ function initialsOf(name: string): string {
   return letters.toUpperCase();
 }
 
-export function UserMenu({ name, email }: { name: string; email: string }) {
+export function UserMenu({ name, username }: { name: string; username: string }) {
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -52,10 +52,14 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
         <DropdownMenuGroup>
           <DropdownMenuLabel className="py-2">
             <span className="block truncate text-sm font-medium text-foreground">{name}</span>
-            <span className="block truncate text-xs font-normal">{email}</span>
+            <span className="block truncate text-xs font-normal">@{username}</span>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => router.push("/account")}>
+          <UserRound aria-hidden />
+          Account
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={signOut} disabled={signingOut}>
           <LogOut aria-hidden />
           {signingOut ? "Logging out…" : "Log out"}

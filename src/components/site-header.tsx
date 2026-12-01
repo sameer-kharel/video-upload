@@ -47,13 +47,13 @@ async function HeaderActions() {
   return (
     <>
       <Link href="/" className={cn(buttonVariants({ variant: "ghost" }), "hidden sm:inline-flex")}>
-        Browse
+        Workspaces
       </Link>
       <Link href="/upload" className={buttonVariants()}>
         <Upload aria-hidden />
         Upload
       </Link>
-      <UserMenu name={user.name} email={user.email} />
+      <UserMenu name={user.name} username={user.username} />
     </>
   );
 }

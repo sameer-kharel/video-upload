@@ -3,12 +3,16 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { getAuth } from "@/lib/auth";
 
-export type SessionUser = { id: string; name: string; email: string };
+export type SessionUser = { id: string; name: string; email: string; username: string };
 
-type SessionResult = { user: { id: string; name: string; email: string } } | null;
+type SessionResult = {
+  user: { id: string; name: string; email: string; username?: string | null; displayUsername?: string | null };
+} | null;
 
 function toSessionUser(result: SessionResult): SessionUser | null {
-  return result ? { id: result.user.id, name: result.user.name, email: result.user.email } : null;
+  if (!result) return null;
+  const { id, name, email, username, displayUsername } = result.user;
+  return { id, name, email, username: displayUsername || username || "" };
 }
 
 /** For Route Handlers: the signed-in user for this request, or null. */

@@ -1,6 +1,6 @@
 # VidShare
 
-Upload any file (videos, photos, music, PDFs, documents, archives) and let the other people in your group browse and download it. People sign up with an email and password. The files are stored in a private **Telegram group** by a Telegram bot. The app is **Next.js 16**, deployed on **Vercel**.
+Share files with the people you choose. Users sign up with a username and email, create **workspaces**, and add friends by username, by email or with an invite link. Only a workspace's members can see and download its files, and everyone also has a private **Personal** workspace. Any file type works (videos, photos, music, PDFs…). Storage is a private Telegram group behind the scenes (never shown in the app); the app is **Next.js 16** on **Vercel**.
 
 ![Browse page](docs/screenshots/browse.png)
 
@@ -29,6 +29,20 @@ Browser ◀──one stream─── GET /api/videos/:id/download   ◀──get
 | Vercel function time (Fluid compute) | 300 s on Hobby, 800 s on Pro | Supports Range requests, so downloads can resume |
 | Telegram bot upload / download | 50 MB / 20 MB per file | Keeps pieces far below both |
 | Telegram messages to one group | 20 per minute | Waits and retries when Telegram says "too many requests" (about 80 MB/min) |
+
+## Workspaces and sharing
+
+- **Personal workspace:** every account gets one. Only you can see what's in it.
+- **Shared workspaces:** anyone can create one (they become its owner). The owner adds people who already have an account by **@username or email**, or shares an **invite link** (`/join/…`). Someone without an account who opens the link signs up and lands back on the invite.
+- **Who can do what:** members can see, upload and download every file in the workspace. Only the owner can add or remove people, rename the workspace or make a new invite link (the old link stops working). Members can leave.
+- **Privacy:** a file belongs to exactly one workspace. Anyone who isn't a member gets "not found" for its page and its download, as if it didn't exist.
+- **Accounts:** usernames are 3–30 letters, numbers, `.` or `_`. You can log in with your email or your username, and change your name and username on the Account page.
+
+Existing data is migrated automatically: each existing user gets a username (from their email, changeable on the Account page) and a Personal workspace, and their earlier uploads move into it.
+
+## Uploads and downloads
+
+Files move in several parts at once: 3 parts in parallel when uploading, 4 when downloading. Both screens show a smooth percentage, the amount done, the speed and the time left. If the storage service asks the app to slow down, every part pauses and continues on its own ("The server is busy. Continuing in 3 s"). A failed upload can be retried from where it stopped. Files over 1 GB are handed to the browser's own downloader instead.
 
 ## File types
 

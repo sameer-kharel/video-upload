@@ -3,7 +3,7 @@
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { describeAuthError, EMAIL_PATTERN } from "@/components/auth/auth-errors";
+import { describeAuthError } from "@/components/auth/auth-errors";
 import { FormField } from "@/components/auth/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,13 +22,17 @@ export function LoginForm() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found: Errors = {};
-    if (!EMAIL_PATTERN.test(email.trim())) found.email = "Enter a valid email address.";
+    if (!email.trim()) found.email = "Enter your email or username.";
     if (!password) found.password = "Enter your password.";
     setErrors(found);
     if (found.email || found.password) return;
 
     setSubmitting(true);
-    const { error } = await authClient.signIn.email({ email: email.trim(), password });
+    // One box for both: anything with an @ is an email, otherwise a username.
+    const identifier = email.trim().replace(/^@(?=[^@]*$)/, "");
+    const { error } = identifier.includes("@")
+      ? await authClient.signIn.email({ email: identifier, password })
+      : await authClient.signIn.username({ username: identifier, password });
     if (error) {
       setSubmitting(false);
       setErrors({ form: describeAuthError(error) });
@@ -48,18 +52,18 @@ export function LoginForm() {
         </Alert>
       ) : null}
       <FormField
-        id="email"
-        label="Email"
-        type="email"
-        autoComplete="email"
-        inputMode="email"
+        id="login-email"
+        label="Email or username"
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
         value={email}
         onChange={(event) => setEmail(event.target.value)}
         error={errors.email}
         required
       />
       <FormField
-        id="password"
+        id="login-password"
         label="Password"
         type="password"
         autoComplete="current-password"

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthSwitchLink } from "@/components/auth/auth-switch-link";
 import { RedirectIfSignedIn } from "@/components/auth/redirect-if-signed-in";
 import { SignupForm } from "@/components/auth/signup-form";
 
@@ -15,9 +15,7 @@ export default function SignupPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link href="/login" className="font-medium text-primary underline-offset-4 hover:underline">
-            Log in
-          </Link>
+          <AuthSwitchLink href="/login">Log in</AuthSwitchLink>
         </>
       }
     >

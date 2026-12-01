@@ -9,9 +9,9 @@ export const maxDuration = 300;
 type Context = { params: Promise<{ id: string }> };
 
 async function planDownload(request: Request, { params }: Context) {
-  await requireUser(request);
+  const user = await requireUser(request);
   const { id } = await params;
-  const { video, chunks } = await getDownloadableVideo(id);
+  const { video, chunks } = await getDownloadableVideo(id, user.id);
 
   const etag = `"${video.id}"`;
   const lastModified = (video.completedAt ?? video.createdAt).toUTCString();

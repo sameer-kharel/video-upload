@@ -9,7 +9,8 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { localDbHolder } from "./local-holder";
 import * as schema from "./schema";
 
-export const LOCAL_DB_DIR = path.join(process.cwd(), ".data", "pglite");
+// LOCAL_DB_DIR can point somewhere else, e.g. to try things without touching your data.
+export const LOCAL_DB_DIR = process.env.LOCAL_DB_DIR?.trim() || path.join(process.cwd(), ".data", "pglite");
 
 /** Opens the local database once per process and brings its tables up to date. */
 export async function startLocalDb(): Promise<void> {
@@ -19,7 +20,7 @@ export async function startLocalDb(): Promise<void> {
     const db = drizzle(new PGlite(LOCAL_DB_DIR), { schema });
     await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
     holder.db = db;
-    console.log("Using the local database in .data/pglite (set DATABASE_URL to use Neon instead).");
+    console.log(`Using the local database in ${path.relative(process.cwd(), LOCAL_DB_DIR) || LOCAL_DB_DIR} (set DATABASE_URL to use Neon instead).`);
   })();
   await holder.ready;
 }

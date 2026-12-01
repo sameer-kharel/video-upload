@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GET as downloadVideo } from "@/app/api/videos/[id]/download/route";
 import { videoChunks, videos } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
+import { addMember, createWorkspace } from "@/lib/workspaces";
 import { MiB, TEST_BOT_TOKEN, TEST_CHAT_ID } from "./helpers/constants";
 import { createTestDb, insertUser } from "./helpers/db";
 import { createFakeTelegram } from "./helpers/fake-telegram";
@@ -31,9 +32,14 @@ afterAll(async () => {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it("streams the original video back", async () => {
+it("streams the original file back to workspace members only", async () => {
   // Seed a ready video directly: its chunks in "Telegram", its rows in the database.
+  // The uploader shares a workspace with one friend; a third user is not in it.
   const uploader = await insertUser(testDb.db, "Uploader");
+  const friend = await insertUser(testDb.db, "Friend");
+  const stranger = await insertUser(testDb.db, "Stranger");
+  const { id: workspaceId } = await createWorkspace(uploader.id, { name: "Friends" });
+  await addMember(uploader.id, workspaceId, { identifier: `@${friend.username}` });
   const original = new Uint8Array(randomBytes(2.5 * MiB));
   const chunkSize = MiB;
   const totalChunks = Math.ceil(original.byteLength / chunkSize);
@@ -41,6 +47,7 @@ it("streams the original video back", async () => {
     .insert(videos)
     .values({
       userId: uploader.id,
+      workspaceId,
       title: "Holiday",
       fileName: "holiday.mp4",
       mimeType: "video/mp4",
@@ -71,8 +78,8 @@ it("streams the original video back", async () => {
       params: Promise.resolve({ id: video.id }),
     });
 
-  // A signed-in user (not the uploader) downloads the whole file.
-  vi.mocked(getSessionUser).mockResolvedValue(await insertUser(testDb.db, "Downloader"));
+  // The friend (a member, not the uploader) downloads the whole file.
+  vi.mocked(getSessionUser).mockResolvedValue(friend);
   const full = await download();
   expect(full.status).toBe(200);
   expect(full.headers.get("content-type")).toBe("video/mp4");
@@ -94,6 +101,10 @@ it("streams the original video back", async () => {
   // Only the full download counts as a download.
   const [row] = await testDb.db.select().from(videos).where(eq(videos.id, video.id));
   expect(row.downloadCount).toBe(1);
+
+  // Someone outside the workspace gets "not found", as if the file didn't exist.
+  vi.mocked(getSessionUser).mockResolvedValue(stranger);
+  expect((await download()).status).toBe(404);
 
   // Without a session: 401, and nothing is streamed.
   vi.mocked(getSessionUser).mockResolvedValue(null);

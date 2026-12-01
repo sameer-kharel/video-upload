@@ -1,15 +1,14 @@
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Lock, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { DownloadButton } from "@/components/download-button";
 import { VideoDetailSkeleton } from "@/components/skeletons";
 import { FileIcon } from "@/components/file-icon";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { formatBytes, formatDate, formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import { fileKind, formatLabel } from "@/lib/file-types";
 import { getVideoDetail } from "@/lib/videos";
 
@@ -28,7 +27,8 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/videos/${id}`)}`);
 
-  const video = await getVideoDetail(id);
+  // Only members of the file's workspace get it; everyone else sees "not found".
+  const video = await getVideoDetail(id, user.id);
   if (!video) notFound();
 
   const format = formatLabel(video.fileName);
@@ -43,11 +43,11 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
   return (
     <div className="mx-auto max-w-3xl">
       <Link
-        href="/"
+        href={`/w/${video.workspaceId}`}
         className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        All files
+        {video.workspaceName}
       </Link>
 
       <article className="mt-4 overflow-hidden rounded-2xl border bg-card">
@@ -63,6 +63,10 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
           <p className="mt-2 text-sm text-muted-foreground">
             Uploaded by {uploadedByYou ? "you" : video.uploaderName} · {formatRelativeTime(video.createdAt)} ·{" "}
             {pluralize(video.downloadCount, "download")}
+          </p>
+          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+            {video.workspaceIsPersonal ? <Lock className="size-3.5" aria-hidden /> : <Users className="size-3.5" aria-hidden />}
+            {video.workspaceIsPersonal ? "Only you can see this file" : `Shared in ${video.workspaceName}`}
           </p>
 
           {video.description ? (
@@ -80,18 +84,23 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
             ))}
           </dl>
 
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <a
-              href={`/api/videos/${video.id}/download`}
-              download
-              className={cn(buttonVariants({ size: "lg" }), "h-12 gap-2 px-7 text-base")}
-            >
-              <Download className="size-5" aria-hidden />
-              Download ({formatBytes(video.sizeBytes)})
-            </a>
-            <p className="text-xs text-pretty break-words text-muted-foreground sm:max-w-72">
-              Saved as <span className="font-medium">{video.fileName}</span>. If the download stops, your browser can
-              resume it.
+          <div className="mt-8">
+            <DownloadButton
+              file={{
+                id: video.id,
+                title: video.title,
+                fileName: video.fileName,
+                mimeType: video.mimeType,
+                sizeBytes: video.sizeBytes,
+                chunkSize: video.chunkSize,
+              }}
+            />
+            <p className="mt-3 text-xs text-pretty break-words text-muted-foreground">
+              Saved as <span className="font-medium">{video.fileName}</span>. On a slow connection you can also{" "}
+              <a href={`/api/videos/${video.id}/download`} download className="underline underline-offset-4 hover:text-foreground">
+                let your browser download it
+              </a>{" "}
+              (it can resume if interrupted).
             </p>
           </div>
         </div>

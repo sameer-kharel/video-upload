@@ -4,12 +4,13 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { VIDEOS_PER_PAGE } from "@/lib/config";
 import { getDb } from "@/lib/db";
-import { user, videoChunks, videos, type Video } from "@/lib/db/schema";
+import { user, videoChunks, videos, workspaceMembers, workspaces, type Video } from "@/lib/db/schema";
 import { getTelegramEnv, getUploadLimits } from "@/lib/env";
 import { HttpError, isUuid } from "@/lib/errors";
 import type { ByteRange } from "@/lib/range";
 import { createTelegramClient, type TelegramClient } from "@/lib/telegram";
 import { resolveMimeType } from "@/lib/file-types";
+import { requireWorkspace } from "@/lib/workspaces";
 
 let telegram: TelegramClient | undefined;
 
@@ -43,6 +44,7 @@ const newUploadSchema = z.object({
     .min(1, { error: "The file name is missing." })
     .max(255, { error: "The file name is too long." }),
   mimeType: z.string().max(255).nullish(),
+  workspaceId: z.string({ error: "Choose a workspace." }),
   sizeBytes: z
     .number({ error: "The file size is missing." })
     .int({ error: "The file size isn't valid." })
@@ -55,7 +57,9 @@ export async function createUpload(userId: string, input: unknown) {
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Those upload details aren't valid.");
   }
-  const { title, description, fileName, mimeType, sizeBytes } = parsed.data;
+  const { title, description, fileName, mimeType, sizeBytes, workspaceId } = parsed.data;
+  // You can only upload into workspaces you're a member of.
+  await requireWorkspace(userId, workspaceId);
   const { maxUploadBytes, maxUploadMb, chunkSize } = getUploadLimits();
   if (sizeBytes > maxUploadBytes) {
     throw new HttpError(413, `Files can be at most ${maxUploadMb} MB.`);
@@ -66,6 +70,7 @@ export async function createUpload(userId: string, input: unknown) {
     .insert(videos)
     .values({
       userId,
+      workspaceId,
       title,
       description: description || null,
       fileName,
@@ -192,36 +197,63 @@ export type VideoListItem = {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  chunkSize: number;
   downloadCount: number;
   createdAt: Date;
   uploaderName: string;
+  workspaceId: string;
+  workspaceName: string;
 };
 
-export async function listReadyVideos(
+const listColumns = {
+  id: videos.id,
+  title: videos.title,
+  fileName: videos.fileName,
+  mimeType: videos.mimeType,
+  sizeBytes: videos.sizeBytes,
+  chunkSize: videos.chunkSize,
+  downloadCount: videos.downloadCount,
+  createdAt: videos.createdAt,
+  uploaderName: user.name,
+  workspaceId: videos.workspaceId,
+  workspaceName: workspaces.name,
+};
+
+/** Files in one workspace, newest first. The caller has already checked membership. */
+export async function listWorkspaceFiles(
+  workspaceId: string,
   page: number,
 ): Promise<{ items: VideoListItem[]; hasMore: boolean }> {
   const rows = await getDb()
-    .select({
-      id: videos.id,
-      title: videos.title,
-      fileName: videos.fileName,
-      mimeType: videos.mimeType,
-      sizeBytes: videos.sizeBytes,
-      downloadCount: videos.downloadCount,
-      createdAt: videos.createdAt,
-      uploaderName: user.name,
-    })
+    .select(listColumns)
     .from(videos)
     .innerJoin(user, eq(videos.userId, user.id))
-    .where(eq(videos.status, "ready"))
+    .innerJoin(workspaces, eq(videos.workspaceId, workspaces.id))
+    .where(and(eq(videos.workspaceId, workspaceId), eq(videos.status, "ready")))
     .orderBy(desc(videos.createdAt))
     .limit(VIDEOS_PER_PAGE + 1)
     .offset((page - 1) * VIDEOS_PER_PAGE);
-
   return { items: rows.slice(0, VIDEOS_PER_PAGE), hasMore: rows.length > VIDEOS_PER_PAGE };
 }
 
-export async function getVideoDetail(videoId: string) {
+/** The newest files across every workspace the user belongs to. */
+export async function listRecentFiles(userId: string, limit = 6): Promise<VideoListItem[]> {
+  return getDb()
+    .select(listColumns)
+    .from(videos)
+    .innerJoin(user, eq(videos.userId, user.id))
+    .innerJoin(workspaces, eq(videos.workspaceId, workspaces.id))
+    .innerJoin(
+      workspaceMembers,
+      and(eq(workspaceMembers.workspaceId, videos.workspaceId), eq(workspaceMembers.userId, userId)),
+    )
+    .where(eq(videos.status, "ready"))
+    .orderBy(desc(videos.createdAt))
+    .limit(limit);
+}
+
+/** A file's details, only if `userId` is a member of the file's workspace. */
+export async function getVideoDetail(videoId: string, userId: string) {
   if (!isUuid(videoId)) return null;
   const [row] = await getDb()
     .select({
@@ -231,13 +263,22 @@ export async function getVideoDetail(videoId: string) {
       fileName: videos.fileName,
       mimeType: videos.mimeType,
       sizeBytes: videos.sizeBytes,
+      chunkSize: videos.chunkSize,
       downloadCount: videos.downloadCount,
       createdAt: videos.createdAt,
       uploaderId: videos.userId,
       uploaderName: user.name,
+      workspaceId: videos.workspaceId,
+      workspaceName: workspaces.name,
+      workspaceIsPersonal: workspaces.isPersonal,
     })
     .from(videos)
     .innerJoin(user, eq(videos.userId, user.id))
+    .innerJoin(workspaces, eq(videos.workspaceId, workspaces.id))
+    .innerJoin(
+      workspaceMembers,
+      and(eq(workspaceMembers.workspaceId, videos.workspaceId), eq(workspaceMembers.userId, userId)),
+    )
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready")))
     .limit(1);
   return row ?? null;
@@ -249,15 +290,22 @@ export async function getVideoDetail(videoId: string) {
 
 type ChunkRef = { index: number; sizeBytes: number; sha256: string; fileId: string };
 
-export async function getDownloadableVideo(videoId: string) {
+/** The file and its pieces, only if `userId` is a member of the file's workspace (else 404). */
+export async function getDownloadableVideo(videoId: string, userId: string) {
   if (!isUuid(videoId)) throw new HttpError(404, "File not found.");
   const db = getDb();
-  const [video] = await db
-    .select()
+  const [found] = await db
+    .select({ video: videos })
     .from(videos)
+    .innerJoin(
+      workspaceMembers,
+      and(eq(workspaceMembers.workspaceId, videos.workspaceId), eq(workspaceMembers.userId, userId)),
+    )
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready")))
     .limit(1);
-  if (!video) throw new HttpError(404, "File not found.");
+  // Not a member looks exactly like "doesn't exist": no hint that the file is there.
+  if (!found) throw new HttpError(404, "File not found.");
+  const video = found.video;
 
   const chunks: ChunkRef[] = await db
     .select({

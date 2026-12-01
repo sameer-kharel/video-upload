@@ -5,7 +5,16 @@ export function describeAuthError(error: AuthClientError): string {
   if (error.status === 429) return "Too many attempts. Wait a minute, then try again.";
   switch (error.code) {
     case "INVALID_EMAIL_OR_PASSWORD":
-      return "That email and password don't match. Check them and try again.";
+    case "INVALID_USERNAME_OR_PASSWORD":
+      return "Those details don't match an account. Check them and try again.";
+    case "USERNAME_IS_ALREADY_TAKEN":
+      return "That username is taken. Try another one.";
+    case "USERNAME_TOO_SHORT":
+    case "USERNAME_TOO_LONG":
+    case "INVALID_USERNAME":
+      return "Use 3–30 letters, numbers, dots or underscores for your username.";
+    case "USERNAME_REQUIRED":
+      return "Choose a username.";
     case "USER_ALREADY_EXISTS":
     case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
       return "That email is already registered. Log in instead?";
@@ -21,3 +30,6 @@ export function describeAuthError(error: AuthClientError): string {
 }
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Same rule as the server: 3–30 letters, numbers, "_" or ".". */
+export const USERNAME_PATTERN = /^[a-zA-Z0-9_.]{3,30}$/;
