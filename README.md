@@ -19,7 +19,7 @@ Vercel and Telegram both cap how big a single request can be, so a file never tr
 Browser ──4 MB pieces──▶ PUT /api/uploads/:id/chunks/:n ──sendDocument──────▶ Telegram group
 Browser ◀──one stream─── GET /api/videos/:id/download   ◀──getFile + fetch─── Telegram group
                                       │
-                Postgres (Neon): users, sessions, files, and where each piece is stored
+          Postgres (Supabase or Neon): users, sessions, files, and where each piece is stored
 ```
 
 | Limit | Value | What the app does about it |
@@ -77,16 +77,36 @@ npm run dev
 
 Open the address it prints (usually http://localhost:3000), create an account and upload a file.
 
-Locally you don't need a database account. When `DATABASE_URL` is empty, the app creates a real Postgres database in the `.data/` folder (PGlite) and sets up its tables when it starts. Your data stays there between restarts. Delete `.data/` to start fresh. To use Neon locally instead, put its connection string in `DATABASE_URL` and run `npm run db:migrate`.
+Locally you don't need a database account. When `DATABASE_URL` is empty, the app creates a real Postgres database in the `.data/` folder (PGlite) and sets up its tables when it starts. Your data stays there between restarts. Delete `.data/` to start fresh.
+
+## Database: Supabase (or Neon)
+
+For production you need a hosted Postgres. Both work; the app picks the right driver from the address (Neon addresses use Neon's HTTP driver, everything else uses postgres.js).
+
+**Supabase**
+
+1. Create a project at [supabase.com](https://supabase.com) (New project). Choose a **database password** and keep it; pick the region closest to your users (and set the same region for your Vercel functions).
+2. When it's ready, click **Connect** at the top of the dashboard and copy the **Transaction pooler** connection string. It looks like `postgresql://postgres.<project-ref>:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:6543/postgres`.
+3. Replace `[YOUR-PASSWORD]` with your database password. If it contains special characters, URL-encode them (`@` → `%40`, `#` → `%23`, `/` → `%2F`).
+4. Put it in `.env.local` as `DATABASE_URL=…` (and later in Vercel), then run `npm run db:migrate` to create the tables.
+
+Notes:
+- Use the **pooler** address, not the "Direct connection" (`db.<ref>.supabase.co`): the direct one is IPv6-only on the free plan and fails on networks without working IPv6. The pooler works over IPv4.
+- The transaction pooler doesn't support prepared statements; the app already turns them off.
+- If you ever see queries hang, try the **Session pooler** string instead (same host, port 5432).
+- Supabase publishes tables through its Data API. The migrations turn on row level security for every table, so that API can't read them; only this app (which connects as the tables' owner) can.
+
+**Neon:** create a project at [neon.tech](https://neon.tech) (or connect it from Vercel's **Storage** tab, which sets `DATABASE_URL` for you) and use its connection string the same way.
+
+Switching databases starts empty: accounts and file records in `.data/` aren't copied over.
 
 ## Deploy to Vercel
 
-Vercel can't keep a database file between requests, so in production the app uses Neon (free) instead of the local database:
+Vercel can't keep a database file between requests, so in production the app uses a hosted Postgres (Supabase or Neon, see above) instead of the local database:
 
 1. Push this repository to GitHub and import it at [vercel.com/new](https://vercel.com/new).
-2. In the project's **Storage** tab, connect **Neon**. This sets `DATABASE_URL` for you.
-3. Under **Settings → Environment Variables**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
-4. Deploy. Every build creates or updates the database tables first (`vercel.json` runs `npm run db:migrate`). If Neon isn't connected, the build stops and tells you so.
+2. Under **Settings → Environment Variables**, add `DATABASE_URL` (your Supabase transaction pooler string, or Neon's), `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+3. Deploy. Every build creates or updates the database tables first (`vercel.json` runs `npm run db:migrate`). If `DATABASE_URL` is missing, the build stops and tells you so.
 
 Keep **Fluid compute** turned on (it is the default for new projects), because the download route asks for 300 seconds. Sign-in works on your production URL and on preview deployments without any extra setting. If you add your own domain, also set `BETTER_AUTH_URL` to it.
 
@@ -99,7 +119,7 @@ Keep **Fluid compute** turned on (it is the default for new projects), because t
 | `npm test` | Runs the tests (no network or secrets needed) |
 | `npm run lint`, `npm run typecheck` | Runs ESLint and TypeScript checks |
 | `npm run db:generate` | Creates a migration after you change `src/lib/db/schema.ts` |
-| `npm run db:migrate` | Applies migrations to the Neon database in `DATABASE_URL`. The local database does this by itself, and Vercel runs it on every build |
+| `npm run db:migrate` | Applies migrations to the database in `DATABASE_URL` (Supabase, Neon or any Postgres). The local database does this by itself, and Vercel runs it on every build |
 | `npm run telegram:check` | Checks the bot token and group, and finds the group id |
 
 ## Tests
@@ -160,7 +180,7 @@ src/
     range.ts                    HTTP Range parsing
     auth.ts, session.ts         Better Auth setup and session helpers
     env.ts                      environment variables, checked on first use
-    db/                         Drizzle schema (auth tables are generated), Neon or local PGlite
+    db/                         Drizzle schema, and the Supabase/Neon/local PGlite connection
   instrumentation.ts            starts the local database when DATABASE_URL is empty
   proxy.ts                      sends signed-out visitors to the login page
 drizzle/                        SQL migrations
