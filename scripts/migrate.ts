@@ -1,4 +1,5 @@
-// Applies the SQL migrations in ./drizzle to DATABASE_URL.   Run: npm run db:migrate
+// Applies the SQL migrations in ./drizzle to DATABASE_URL (Neon).   Run: npm run db:migrate
+// On Vercel this runs automatically before every build (see vercel.json).
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import { migrate } from "drizzle-orm/neon-http/migrator";
@@ -12,8 +13,16 @@ async function main() {
 
   const url = process.env.DATABASE_URL?.trim();
   if (!url) {
-    console.error("✗ DATABASE_URL is not set. Add your Neon connection string to .env.local.");
-    process.exit(1);
+    if (process.env.VERCEL) {
+      console.error(
+        "✗ DATABASE_URL is not set. In your Vercel project, open Storage and connect a Neon database, then redeploy.",
+      );
+      process.exit(1);
+    }
+    console.log(
+      "No DATABASE_URL set, so nothing to do: locally the app uses a database in .data/ and sets it up itself when it starts.",
+    );
+    return;
   }
 
   await migrate(drizzle(neon(url)), { migrationsFolder: "drizzle" });

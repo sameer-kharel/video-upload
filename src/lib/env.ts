@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { MiB } from "@/lib/video-types";
 
@@ -23,18 +24,19 @@ const wholeNumber = (min: number, max: number, fallback: number) => {
 };
 
 const databaseSchema = z.object({
-  DATABASE_URL: z.preprocess(
-    blankToUndefined,
-    z.string({ error: "is not set (use your Neon Postgres connection string)" }),
-  ),
+  // Optional locally: without it the app uses a local database in .data/.
+  // Required on Vercel (connect Neon in the project's Storage tab).
+  DATABASE_URL: z.preprocess(blankToUndefined, z.string().optional()),
 });
 
 const authSchema = z.object({
+  // Optional: without it a secret is derived from TELEGRAM_BOT_TOKEN (see getAuthSecret).
   BETTER_AUTH_SECRET: z.preprocess(
     blankToUndefined,
     z
-      .string({ error: "is not set (generate one with: openssl rand -base64 32)" })
-      .min(32, { error: "must be at least 32 characters (openssl rand -base64 32)" }),
+      .string()
+      .min(32, { error: "must be at least 32 characters (openssl rand -base64 32)" })
+      .optional(),
   ),
   BETTER_AUTH_URL: z.preprocess(
     blankToUndefined,
@@ -86,6 +88,24 @@ export const getDatabaseEnv = createReader("database", databaseSchema);
 export const getAuthEnv = createReader("authentication", authSchema);
 export const getTelegramEnv = createReader("Telegram storage", telegramSchema);
 const getUploadEnv = createReader("uploads", uploadSchema);
+
+/**
+ * The secret Better Auth signs sessions with. Uses BETTER_AUTH_SECRET when set;
+ * otherwise derives a stable one from the bot token, which is already a
+ * server-only secret, so the Telegram variables are all you need to configure.
+ * (Changing the bot token then signs everyone out, which is harmless.)
+ */
+export function getAuthSecret(): string {
+  const { BETTER_AUTH_SECRET } = getAuthEnv();
+  if (BETTER_AUTH_SECRET) return BETTER_AUTH_SECRET;
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) {
+    throw new Error(
+      "Environment problem (authentication): TELEGRAM_BOT_TOKEN is not set (or set BETTER_AUTH_SECRET). See .env.example.",
+    );
+  }
+  return createHmac("sha256", token).update("vidshare:better-auth-secret:v1").digest("base64url");
+}
 
 export function getUploadLimits() {
   const { MAX_UPLOAD_MB, UPLOAD_CHUNK_MB } = getUploadEnv();

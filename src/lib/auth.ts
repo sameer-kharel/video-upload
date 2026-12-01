@@ -4,12 +4,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APP_NAME } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { account, session, user, verification } from "@/lib/db/schema";
-import { getAuthEnv } from "@/lib/env";
+import { getAuthEnv, getAuthSecret } from "@/lib/env";
 
 /**
- * Locally: BETTER_AUTH_URL or http://localhost:3000.
- * On Vercel: also accept this deployment's own URLs (production domain, branch
- * URL, deployment URL) so sign-in works on preview deployments too.
+ * BETTER_AUTH_URL is optional:
+ * - Locally without it, any localhost port works (`next dev` may pick 3001 if 3000 is busy).
+ * - On Vercel, the deployment's own URLs are accepted (production domain, branch
+ *   URL, deployment URL), so sign-in works on preview deployments too.
  */
 function resolveBaseURL(configured: string | undefined) {
   const vercelHosts = [
@@ -18,7 +19,14 @@ function resolveBaseURL(configured: string | undefined) {
     process.env.VERCEL_URL,
   ].filter((host): host is string => Boolean(host));
 
-  if (vercelHosts.length === 0) return configured ?? "http://localhost:3000";
+  if (vercelHosts.length === 0) {
+    if (configured) return configured;
+    return {
+      allowedHosts: ["localhost:*", "127.0.0.1:*"],
+      fallback: "http://localhost:3000",
+      protocol: "http" as const,
+    };
+  }
 
   const allowedHosts = [...new Set([...(configured ? [new URL(configured).host] : []), ...vercelHosts])];
   return {
@@ -32,7 +40,7 @@ function createAuth() {
   const env = getAuthEnv();
   return betterAuth({
     appName: APP_NAME,
-    secret: env.BETTER_AUTH_SECRET,
+    secret: getAuthSecret(),
     baseURL: resolveBaseURL(env.BETTER_AUTH_URL),
     database: drizzleAdapter(getDb(), {
       provider: "pg",

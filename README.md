@@ -32,14 +32,13 @@ Browser ◀──one stream─── GET /api/videos/:id/download   ◀──get
 
 ## Set up
 
-You need Node.js 22 or newer, a Telegram account, and a free [Neon](https://neon.tech) account.
+You need Node.js 22 or newer and a Telegram account. **The only settings you have to fill in are `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.** Everything else has a working default (see [.env.example](.env.example)).
 
 ### 1. Install
 
 ```bash
 npm install
 cp .env.example .env.local
-openssl rand -base64 32    # paste the output into BETTER_AUTH_SECRET in .env.local
 ```
 
 ### 2. Telegram
@@ -52,30 +51,26 @@ openssl rand -base64 32    # paste the output into BETTER_AUTH_SECRET in .env.lo
 
 Keep using the same bot: a Telegram `file_id` only works for the bot that uploaded the file. Regenerating that bot's token is fine; switching to a different bot is not.
 
-### 3. Database
-
-1. Create a project at [neon.tech](https://neon.tech), or add Neon to your Vercel project from the Marketplace.
-2. Put its connection string in `DATABASE_URL`.
-3. Create the tables: `npm run db:migrate`
-
-### 4. Run it
+### 3. Run it
 
 ```bash
 npm run dev
 ```
 
-Open http://localhost:3000, create an account and upload a video.
+Open the address it prints (usually http://localhost:3000), create an account and upload a video.
+
+Locally you don't need a database account. When `DATABASE_URL` is empty, the app creates a real Postgres database in the `.data/` folder (PGlite) and sets up its tables when it starts. Your data stays there between restarts. Delete `.data/` to start fresh. To use Neon locally instead, put its connection string in `DATABASE_URL` and run `npm run db:migrate`.
 
 ## Deploy to Vercel
 
-1. Push this repository to GitHub and import it at [vercel.com/new](https://vercel.com/new).
-2. In the project's **Storage** tab, connect **Neon**, which sets `DATABASE_URL`. You can also add `DATABASE_URL` yourself.
-3. Under **Settings → Environment Variables**, add the rest of the variables from `.env.example`. Set `BETTER_AUTH_URL` to your production URL, for example `https://your-app.vercel.app`.
-4. Create the tables in the production database once. A variable set in the shell wins over `.env.local`, so you can run:
-   `DATABASE_URL='<production connection string>' npm run db:migrate`
-5. Deploy. Keep **Fluid compute** turned on (it is the default for new projects), because the download route asks for 300 seconds.
+Vercel can't keep a database file between requests, so in production the app uses Neon (free) instead of the local database:
 
-Preview deployments work too: the app accepts sign-ins on its own Vercel URLs (production, branch and deployment URLs).
+1. Push this repository to GitHub and import it at [vercel.com/new](https://vercel.com/new).
+2. In the project's **Storage** tab, connect **Neon**. This sets `DATABASE_URL` for you.
+3. Under **Settings → Environment Variables**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+4. Deploy. Every build creates or updates the database tables first (`vercel.json` runs `npm run db:migrate`). If Neon isn't connected, the build stops and tells you so.
+
+Keep **Fluid compute** turned on (it is the default for new projects), because the download route asks for 300 seconds. Sign-in works on your production URL and on preview deployments without any extra setting. If you add your own domain, also set `BETTER_AUTH_URL` to it.
 
 ## Scripts
 
@@ -86,7 +81,7 @@ Preview deployments work too: the app accepts sign-ins on its own Vercel URLs (p
 | `npm test` | Runs the tests (no network or secrets needed) |
 | `npm run lint`, `npm run typecheck` | Runs ESLint and TypeScript checks |
 | `npm run db:generate` | Creates a migration after you change `src/lib/db/schema.ts` |
-| `npm run db:migrate` | Applies migrations to `DATABASE_URL` |
+| `npm run db:migrate` | Applies migrations to the Neon database in `DATABASE_URL`. The local database does this by itself, and Vercel runs it on every build |
 | `npm run telegram:check` | Checks the bot token and group, and finds the group id |
 
 ## Tests
@@ -115,6 +110,7 @@ Only the outside world is faked:
 
 - You must sign in to browse and download, not only to upload.
 - Uploaders appear by display name. Other users' emails are never shown.
+- If `BETTER_AUTH_SECRET` isn't set, the secret that signs sessions is derived from the bot token, which is already a server-only secret. That way the Telegram variables are all you need. If you change the bot token, everyone has to log in again.
 - There is no email verification or password reset yet. Both need an email provider (for example Resend), which Better Auth supports.
 - Next.js 16 runs with Cache Components (the default for new apps). Each page is a prerendered shell, and anything that depends on the signed-in user streams in behind `<Suspense>`.
 - An upload that is abandoned partway stays hidden, with status `uploading`.
@@ -146,7 +142,8 @@ src/
     range.ts                    HTTP Range parsing
     auth.ts, session.ts         Better Auth setup and session helpers
     env.ts                      environment variables, checked on first use
-    db/                         Drizzle schema (auth tables are generated)
+    db/                         Drizzle schema (auth tables are generated), Neon or local PGlite
+  instrumentation.ts            starts the local database when DATABASE_URL is empty
   proxy.ts                      sends signed-out visitors to the login page
 drizzle/                        SQL migrations
 scripts/                        db:migrate and telegram:check
