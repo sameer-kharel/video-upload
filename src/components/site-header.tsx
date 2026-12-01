@@ -1,6 +1,6 @@
-import { Clapperboard } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
+import { LogoMark } from "@/components/logo-mark";
 import { MobileNav } from "@/components/nav/mobile-nav";
 import { NavLinks } from "@/components/nav/nav-links";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,9 +12,7 @@ import { cn } from "@/lib/utils";
 export function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2.5 rounded-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-      <span className="bg-brand grid size-9 place-items-center rounded-xl text-white shadow-md shadow-primary/25">
-        <Clapperboard className="size-[1.1rem]" aria-hidden />
-      </span>
+      <LogoMark className="size-9 drop-shadow-[0_4px_10px_rgb(99_102_241/0.35)]" />
       <span className="text-lg">{APP_NAME}</span>
     </Link>
   );

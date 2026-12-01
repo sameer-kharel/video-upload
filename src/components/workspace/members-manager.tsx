@@ -6,9 +6,9 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
+import { PeoplePicker } from "@/components/workspace/people-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatRelativeTime } from "@/lib/format";
 import { readError } from "@/lib/transfer";
 
@@ -68,32 +68,10 @@ export function MembersManager({
 }) {
   const router = useRouter();
   const isOwner = role === "owner";
-  const [identifier, setIdentifier] = useState("");
-  const [addError, setAddError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   const [copied, setCopied] = useState(false);
   const [name, setName] = useState(workspace.name);
   const [renaming, setRenaming] = useState(false);
   const [busyMember, setBusyMember] = useState<string | null>(null);
-
-  async function addPerson(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!identifier.trim()) {
-      setAddError("Enter a username or an email address.");
-      return;
-    }
-    setAdding(true);
-    const result = await send(`/api/workspaces/${workspace.id}/members`, "POST", { identifier });
-    setAdding(false);
-    if (!result.ok) {
-      setAddError(result.error);
-      return;
-    }
-    const added = result.data as { name: string; username: string };
-    setIdentifier("");
-    toast.success(`Added ${added.name} (@${added.username}).`);
-    router.refresh();
-  }
 
   async function removePerson(member: Member) {
     const leaving = member.id === currentUserId;
@@ -166,37 +144,15 @@ export function MembersManager({
         <Section
           title="Add people"
           icon={UserPlus}
-          description="Add someone who already has an account, by their username or email address."
+          description="Find people who already have an account and add them in one tap."
         >
-          <form onSubmit={addPerson} noValidate className="flex flex-col gap-2 sm:flex-row sm:items-start">
-            <div className="flex-1">
-              <Label htmlFor="member-identifier" className="sr-only">
-                Username or email
-              </Label>
-              <Input
-                id="member-identifier"
-                placeholder="@username or name@example.com"
-                value={identifier}
-                autoComplete="off"
-                className="h-10"
-                aria-invalid={addError ? true : undefined}
-                aria-describedby={addError ? "member-identifier-error" : undefined}
-                onChange={(event) => {
-                  setIdentifier(event.target.value);
-                  setAddError(null);
-                }}
-              />
-              {addError ? (
-                <p id="member-identifier-error" className="mt-1.5 text-sm text-destructive">
-                  {addError}
-                </p>
-              ) : null}
-            </div>
-            <Button type="submit" size="lg" className="h-10 px-5" disabled={adding}>
-              {adding ? <Loader2 className="animate-spin" aria-hidden /> : <UserPlus aria-hidden />}
-              Add
-            </Button>
-          </form>
+          <PeoplePicker
+            workspaceId={workspace.id}
+            onAdded={(added) => {
+              toast.success(`Added ${added.name} (@${added.username}).`);
+              router.refresh();
+            }}
+          />
         </Section>
       ) : null}
 

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { user, videos, workspaceMembers, workspaces } from "@/lib/db/schema";
@@ -172,6 +172,50 @@ export async function listMembers(workspaceId: string): Promise<WorkspaceMember[
   return rows.map(({ displayUsername, username, ...rest }) => ({
     ...rest,
     username: displayUsername || username || "",
+  }));
+}
+
+export type PersonSuggestion = { id: string; name: string; username: string; isMember: boolean };
+
+/**
+ * People with an account whose username starts with, or whose name contains, what
+ * the owner typed, for the "Add people" box. Owners only. Emails are never
+ * returned; a full email address finds that exact account and nothing else, so
+ * the box can't be used to discover other people's emails.
+ */
+export async function searchPeople(actorId: string, workspaceId: string, query: string): Promise<PersonSuggestion[]> {
+  const membership = await requireWorkspace(actorId, workspaceId, { owner: true });
+  if (membership.isPersonal) return [];
+  const q = query.trim().replace(/^@/, "").toLowerCase().slice(0, 64);
+  if (!q) return [];
+
+  // Escape LIKE wildcards: "_" is allowed in usernames.
+  const escaped = q.replace(/[\\%_]/g, (char) => `\\${char}`);
+  const match = q.includes("@")
+    ? sql`lower(${user.email}) = ${q}`
+    : or(ilike(user.username, `${escaped}%`), ilike(user.name, `%${escaped}%`));
+
+  const rows = await getDb()
+    .select({
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      displayUsername: user.displayUsername,
+      isMember: sql<boolean>`exists (select 1 from workspace_members m where m.workspace_id = ${workspaceId} and m.user_id = ${user.id})`,
+    })
+    .from(user)
+    .where(match)
+    // Exact username first, then usernames starting with the text, then name matches.
+    .orderBy(
+      sql`case when ${user.username} = ${q} then 0 when ${user.username} like ${`${escaped}%`} then 1 else 2 end`,
+      asc(user.username),
+    )
+    .limit(8);
+
+  return rows.map(({ displayUsername, username, ...rest }) => ({
+    ...rest,
+    username: displayUsername || username || "",
+    isMember: Boolean(rest.isMember),
   }));
 }
 
