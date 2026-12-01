@@ -1,8 +1,21 @@
 // Minimal Telegram Bot API client built on fetch — no SDK, no environment access.
 // The bot token is part of every Telegram URL, so this module never puts a URL
 // (or the token) into an error message, and file URLs never leave this file.
+import { allowSlowConnections } from "./network";
 
 const DEFAULT_API_BASE = "https://api.telegram.org";
+
+/** Attempts for calls that are safe to repeat (reads, getFile, downloads). */
+const SAFE_ATTEMPTS = 3;
+
+/** "couldn't reach Telegram (ETIMEDOUT, ENETUNREACH)" — the codes say what went wrong. */
+function describeNetworkFailure(error: unknown): string {
+  const cause = (error as { cause?: { code?: string; errors?: { code?: string }[] } })?.cause;
+  const codes = (cause?.errors?.map((inner) => inner.code) ?? [cause?.code]).filter(Boolean);
+  return codes.length > 0 ? `couldn't reach Telegram (${[...new Set(codes)].join(", ")})` : "couldn't reach Telegram";
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class TelegramError extends Error {
   readonly status: number;
@@ -58,31 +71,43 @@ export function createTelegramClient({
   apiBase = DEFAULT_API_BASE,
   timeoutMs = 45_000,
 }: ClientOptions) {
+  allowSlowConnections();
   const redact = (text: string) => text.split(token).join("<bot-token>");
 
-  async function send(label: string, url: string, init: RequestInit, signal?: AbortSignal) {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    try {
-      return await fetch(url, {
-        ...init,
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-    } catch (error) {
-      const name = error instanceof Error ? error.name : "";
-      const reason =
-        name === "TimeoutError"
-          ? "timed out"
-          : name === "AbortError"
-            ? "was cancelled"
-            : "couldn't reach Telegram";
-      throw new TelegramError(redact(`Telegram ${label}: request ${reason}`), { status: 0 });
+  /**
+   * One HTTP request to Telegram. Network failures (not timeouts or cancellations)
+   * are retried up to `attempts` times, so pass 1 for calls that must not repeat.
+   */
+  async function send(
+    label: string,
+    url: string,
+    init: RequestInit,
+    { signal, attempts = 1 }: { signal?: AbortSignal; attempts?: number } = {},
+  ) {
+    for (let attempt = 1; ; attempt++) {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      try {
+        return await fetch(url, {
+          ...init,
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        const cancelled = name === "AbortError" || signal?.aborted === true;
+        if (!cancelled && name !== "TimeoutError" && attempt < attempts) {
+          await wait(500 * attempt);
+          continue;
+        }
+        const reason = name === "TimeoutError" ? "timed out" : cancelled ? "was cancelled" : describeNetworkFailure(error);
+        throw new TelegramError(redact(`Telegram ${label}: request ${reason}`), { status: 0 });
+      }
     }
   }
 
   async function call<T>(
     method: string,
     body: Record<string, unknown> | FormData,
-    signal?: AbortSignal,
+    { signal, attempts = SAFE_ATTEMPTS }: { signal?: AbortSignal; attempts?: number } = {},
   ): Promise<T> {
     const isForm = body instanceof FormData;
     const response = await send(
@@ -93,7 +118,7 @@ export function createTelegramClient({
         body: isForm ? body : JSON.stringify(body),
         headers: isForm ? undefined : { "content-type": "application/json" },
       },
-      signal,
+      { signal, attempts },
     );
 
     let payload: ApiResponse<T>;
@@ -146,10 +171,12 @@ export function createTelegramClient({
       form.set("disable_content_type_detection", "true");
       form.set("disable_notification", "true");
 
+      // Not retried here: a lost reply would create a duplicate message. The
+      // browser retries the whole piece instead, which is safe (it's upserted).
       const message = await call<{
         message_id: number;
         document?: { file_id: string; file_unique_id: string; file_size?: number };
-      }>("sendDocument", form);
+      }>("sendDocument", form, { attempts: 1 });
 
       if (!message.document) {
         throw new TelegramError("Telegram sendDocument: the reply had no document", { status: 502 });
@@ -164,7 +191,7 @@ export function createTelegramClient({
 
     /** Downloads a stored document (bots may download up to 20 MB per file). */
     async downloadDocument(fileId: string, signal?: AbortSignal): Promise<Uint8Array> {
-      const file = await call<{ file_path?: string }>("getFile", { file_id: fileId }, signal);
+      const file = await call<{ file_path?: string }>("getFile", { file_id: fileId }, { signal });
       if (!file.file_path) {
         throw new TelegramError("Telegram getFile: no file path returned", { status: 502 });
       }
@@ -173,7 +200,7 @@ export function createTelegramClient({
         "file download",
         `${apiBase}/file/bot${token}/${file.file_path}`,
         { method: "GET" },
-        signal,
+        { signal, attempts: SAFE_ATTEMPTS },
       );
       if (!response.ok) {
         throw new TelegramError(`Telegram file download failed (HTTP ${response.status})`, {
