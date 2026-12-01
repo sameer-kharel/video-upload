@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function VideoGridSkeleton({ count = 6 }: { count?: number }) {
   return (
-    <div aria-busy="true" aria-label="Loading videos">
+    <div aria-busy="true" aria-label="Loading files">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
           <Skeleton className="h-7 w-32" />
@@ -31,7 +31,7 @@ export function VideoGridSkeleton({ count = 6 }: { count?: number }) {
 
 export function VideoDetailSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl" aria-busy="true" aria-label="Loading video">
+    <div className="mx-auto max-w-3xl" aria-busy="true" aria-label="Loading file">
       <Skeleton className="h-4 w-24" />
       <div className="mt-4 overflow-hidden rounded-2xl border">
         <Skeleton className="h-40 rounded-none" />

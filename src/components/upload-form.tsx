@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, FileVideo, UploadCloud, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, UploadCloud, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { toast } from "sonner";
+import { FileIcon } from "@/components/file-icon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,12 +15,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
-  getExtension,
+  fileKind,
+  FILE_TYPES_LABEL,
+  formatLabel,
   titleFromFileName,
-  validateVideoFile,
-  VIDEO_ACCEPT,
-  VIDEO_FORMATS_LABEL,
-} from "@/lib/video-types";
+  validateFile,
+} from "@/lib/file-types";
 
 type UploadSession = { videoId: string; chunkSize: number; totalChunks: number; nextIndex: number };
 type Stage = "editing" | "uploading" | "failed" | "done";
@@ -101,7 +102,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
 
   function chooseFile(next: File | undefined) {
     if (!next) return;
-    const problem = validateVideoFile(next, maxUploadBytes);
+    const problem = validateFile(next, maxUploadBytes);
     setFileError(problem);
     if (problem) return;
     setFile(next);
@@ -220,7 +221,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
 
       setDoneVideoId(session.videoId);
       setStage("done");
-      router.refresh(); // so the video list is fresh when you go back
+      router.refresh(); // so the file list is fresh when you go back
     } catch (error) {
       if (controller.signal.aborted) {
         startOver(true);
@@ -238,7 +239,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) {
-      setFileError("Choose a video to upload.");
+      setFileError("Choose a file to upload.");
       return;
     }
     const trimmed = title.trim();
@@ -267,7 +268,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link href={`/videos/${doneVideoId}`} className={cn(buttonVariants({ size: "lg" }), "h-10 px-5")}>
-            View video
+            View file
           </Link>
           <Button variant="outline" size="lg" className="h-10 px-5" onClick={() => startOver(false)}>
             Upload another
@@ -294,12 +295,12 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
       {file ? (
         <div className="flex items-center gap-3 rounded-xl border bg-muted/30 p-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-            <FileVideo className="size-5" aria-hidden />
+            <FileIcon kind={fileKind(file.name, file.type)} className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{file.name}</p>
             <p className="text-sm text-muted-foreground">
-              {formatBytes(file.size)} · {getExtension(file.name).toUpperCase()}
+              {formatBytes(file.size)} · {formatLabel(file.name)}
             </p>
           </div>
           {!locked ? (
@@ -330,15 +331,14 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
             <UploadCloud className="size-6" aria-hidden />
           </span>
           <span className="font-medium">
-            Drag a video here, or <span className="text-primary underline underline-offset-4">choose a file</span>
+            Drag any file here, or <span className="text-primary underline underline-offset-4">choose a file</span>
           </span>
           <span id={`${inputId}-help`} className="text-sm text-muted-foreground">
-            {VIDEO_FORMATS_LABEL} · up to {maxUploadMb} MB
+            {FILE_TYPES_LABEL} Up to {maxUploadMb} MB.
           </span>
           <input
             id={inputId}
             type="file"
-            accept={VIDEO_ACCEPT}
             className="sr-only"
             aria-describedby={fileError ? `${inputId}-error` : `${inputId}-help`}
             onChange={(event) => {
@@ -386,7 +386,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
           maxLength={2000}
           disabled={locked}
           value={description}
-          placeholder="What's in this video?"
+          placeholder="What is this file?"
           onChange={(event) => setDescription(event.target.value)}
         />
       </div>
@@ -439,7 +439,7 @@ export function UploadForm({ maxUploadBytes, maxUploadMb }: { maxUploadBytes: nu
         ) : (
           <Button type="submit" size="lg" className="h-10 px-5" disabled={!file}>
             <UploadCloud aria-hidden />
-            Upload video
+            Upload file
           </Button>
         )}
       </div>

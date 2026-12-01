@@ -1,19 +1,21 @@
-import { Download, Film } from "lucide-react";
+import { Download } from "lucide-react";
 import Link from "next/link";
+import { FileIcon } from "@/components/file-icon";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { formatBytes, formatRelativeTime, pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { getExtension } from "@/lib/video-types";
+import { fileKind, formatLabel } from "@/lib/file-types";
 import type { VideoListItem } from "@/lib/videos";
 
 export function VideoCard({ video }: { video: VideoListItem }) {
-  const format = getExtension(video.fileName).toUpperCase() || "VIDEO";
+  const format = formatLabel(video.fileName);
+  const kind = fileKind(video.fileName, video.mimeType);
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-shadow focus-within:ring-3 focus-within:ring-ring/50 hover:shadow-md">
       <div className="relative grid aspect-video place-items-center bg-gradient-to-br from-muted to-muted/40">
-        <Film className="size-10 text-muted-foreground/50 transition-transform group-hover:scale-105" aria-hidden />
+        <FileIcon kind={kind} className="size-10 text-muted-foreground/50 transition-transform group-hover:scale-105" />
         <Badge variant="secondary" className="absolute top-3 left-3 bg-background/90">
           {format}
         </Badge>
@@ -24,7 +26,7 @@ export function VideoCard({ video }: { video: VideoListItem }) {
 
       <div className="flex flex-1 flex-col gap-1 p-4">
         <h2 className="line-clamp-2 leading-snug font-medium">
-          {/* Stretched link: the whole card opens the video page. */}
+          {/* Stretched link: the whole card opens the file page. */}
           <Link href={`/videos/${video.id}`} className="outline-none after:absolute after:inset-0">
             {video.title}
           </Link>

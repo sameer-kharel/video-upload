@@ -10,7 +10,7 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: { default: `${APP_NAME} · ${APP_TAGLINE}`, template: `%s · ${APP_NAME}` },
-  description: "Upload videos and let the people in your group download them.",
+  description: "Upload any file (videos, photos, music, PDFs) and let the people in your group download them.",
 };
 
 export const viewport: Viewport = {
@@ -36,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </main>
         <footer className="border-t">
           <div className="mx-auto w-full max-w-6xl px-4 py-6 text-sm text-muted-foreground sm:px-6">
-            {APP_NAME} · Videos are stored in a private Telegram group.
+            {APP_NAME} · Files are stored in a private Telegram group.
           </div>
         </footer>
         <Toaster position="top-center" />

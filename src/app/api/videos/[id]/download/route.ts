@@ -27,6 +27,8 @@ async function planDownload(request: Request, { params }: Context) {
     ETag: etag,
     "Last-Modified": lastModified,
     "X-Content-Type-Options": "nosniff",
+    // Any file type can be uploaded (HTML, SVG…): never let one run as a page on our site.
+    "Content-Security-Policy": "sandbox",
   });
 
   if (range === "unsatisfiable") {

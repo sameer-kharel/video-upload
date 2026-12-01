@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { MiB } from "@/lib/video-types";
+import { MiB } from "@/lib/file-types";
 
 // Environment variables are validated lazily, on first use, and per concern.
 // That keeps `next build` working without secrets and lets you try sign-up

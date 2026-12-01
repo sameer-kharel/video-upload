@@ -11,7 +11,7 @@ export default function LoginPage() {
   return (
     <AuthShell
       title="Welcome back"
-      description="Log in to browse, upload and download videos."
+      description="Log in to browse, upload and download files."
       footer={
         <>
           New here?{" "}

@@ -1,18 +1,19 @@
-import { ArrowLeft, Download, Film } from "lucide-react";
+import { ArrowLeft, Download } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { VideoDetailSkeleton } from "@/components/skeletons";
+import { FileIcon } from "@/components/file-icon";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { formatBytes, formatDate, formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { getExtension } from "@/lib/video-types";
+import { fileKind, formatLabel } from "@/lib/file-types";
 import { getVideoDetail } from "@/lib/videos";
 
-export const metadata: Metadata = { title: "Video" };
+export const metadata: Metadata = { title: "File" };
 
 export default function VideoPage({ params }: PageProps<"/videos/[id]">) {
   return (
@@ -30,7 +31,7 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
   const video = await getVideoDetail(id);
   if (!video) notFound();
 
-  const format = getExtension(video.fileName).toUpperCase() || "VIDEO";
+  const format = formatLabel(video.fileName);
   const uploadedByYou = video.uploaderId === user.id;
   const facts = [
     { label: "Size", value: formatBytes(video.sizeBytes) },
@@ -46,12 +47,12 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
         className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        All videos
+        All files
       </Link>
 
       <article className="mt-4 overflow-hidden rounded-2xl border bg-card">
         <div className="relative grid h-40 place-items-center bg-gradient-to-br from-primary/15 via-muted to-muted sm:h-48">
-          <Film className="size-12 text-primary/60" aria-hidden />
+          <FileIcon kind={fileKind(video.fileName, video.mimeType)} className="size-12 text-primary/60" />
           <Badge variant="secondary" className="absolute top-4 left-4 bg-background/90">
             {format}
           </Badge>

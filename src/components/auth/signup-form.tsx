@@ -78,7 +78,7 @@ export function SignupForm() {
         value={fields.name}
         onChange={update("name")}
         error={errors.name}
-        hint="Shown next to the videos you upload."
+        hint="Shown next to the files you upload."
         required
       />
       <FormField

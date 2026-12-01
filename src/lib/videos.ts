@@ -9,7 +9,7 @@ import { getTelegramEnv, getUploadLimits } from "@/lib/env";
 import { HttpError, isUuid } from "@/lib/errors";
 import type { ByteRange } from "@/lib/range";
 import { createTelegramClient, type TelegramClient } from "@/lib/telegram";
-import { isAllowedVideoFile, resolveMimeType, VIDEO_FORMATS_LABEL } from "@/lib/video-types";
+import { resolveMimeType } from "@/lib/file-types";
 
 let telegram: TelegramClient | undefined;
 
@@ -42,27 +42,23 @@ const newUploadSchema = z.object({
     .trim()
     .min(1, { error: "The file name is missing." })
     .max(255, { error: "The file name is too long." }),
-  mimeType: z.string().max(100).nullish(),
+  mimeType: z.string().max(255).nullish(),
   sizeBytes: z
     .number({ error: "The file size is missing." })
     .int({ error: "The file size isn't valid." })
     .positive({ error: "That file is empty." }),
 });
 
-/** Step 1: create the video row and tell the browser how to split the file. */
+/** Step 1: create the file's row (any file type) and tell the browser how to split it. */
 export async function createUpload(userId: string, input: unknown) {
   const parsed = newUploadSchema.safeParse(input);
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Those upload details aren't valid.");
   }
   const { title, description, fileName, mimeType, sizeBytes } = parsed.data;
-  if (!isAllowedVideoFile(fileName)) {
-    throw new HttpError(400, `Only videos can be uploaded (${VIDEO_FORMATS_LABEL}).`);
-  }
-
   const { maxUploadBytes, maxUploadMb, chunkSize } = getUploadLimits();
   if (sizeBytes > maxUploadBytes) {
-    throw new HttpError(413, `Videos can be at most ${maxUploadMb} MB.`);
+    throw new HttpError(413, `Files can be at most ${maxUploadMb} MB.`);
   }
 
   const totalChunks = Math.ceil(sizeBytes / chunkSize);
@@ -194,6 +190,7 @@ export type VideoListItem = {
   id: string;
   title: string;
   fileName: string;
+  mimeType: string;
   sizeBytes: number;
   downloadCount: number;
   createdAt: Date;
@@ -208,6 +205,7 @@ export async function listReadyVideos(
       id: videos.id,
       title: videos.title,
       fileName: videos.fileName,
+      mimeType: videos.mimeType,
       sizeBytes: videos.sizeBytes,
       downloadCount: videos.downloadCount,
       createdAt: videos.createdAt,
@@ -252,14 +250,14 @@ export async function getVideoDetail(videoId: string) {
 type ChunkRef = { index: number; sizeBytes: number; sha256: string; fileId: string };
 
 export async function getDownloadableVideo(videoId: string) {
-  if (!isUuid(videoId)) throw new HttpError(404, "Video not found.");
+  if (!isUuid(videoId)) throw new HttpError(404, "File not found.");
   const db = getDb();
   const [video] = await db
     .select()
     .from(videos)
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready")))
     .limit(1);
-  if (!video) throw new HttpError(404, "Video not found.");
+  if (!video) throw new HttpError(404, "File not found.");
 
   const chunks: ChunkRef[] = await db
     .select({

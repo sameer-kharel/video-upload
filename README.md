@@ -1,6 +1,6 @@
 # VidShare
 
-Upload videos and let the other people in your group browse and download them. People sign up with an email and password. The video files are stored in a private **Telegram group** by a Telegram bot. The app is **Next.js 16**, deployed on **Vercel**.
+Upload any file (videos, photos, music, PDFs, documents, archives) and let the other people in your group browse and download it. People sign up with an email and password. The files are stored in a private **Telegram group** by a Telegram bot. The app is **Next.js 16**, deployed on **Vercel**.
 
 ![Browse page](docs/screenshots/browse.png)
 
@@ -10,16 +10,16 @@ Upload videos and let the other people in your group browse and download them. P
 
 ## How it works
 
-Vercel and Telegram both cap how big a single request can be, so a video never travels in one piece:
+Vercel and Telegram both cap how big a single request can be, so a file never travels in one piece:
 
-- **Upload:** the browser splits the video into 4 MB pieces and sends them one at a time. The server forwards each piece to the Telegram group as a document, and saves its Telegram `file_id` in Postgres. When every piece has arrived, the video is marked ready.
+- **Upload:** the browser splits the file into 4 MB pieces and sends them one at a time. The server forwards each piece to the Telegram group as a document, and saves its Telegram `file_id` in Postgres. When every piece has arrived, the file is marked ready.
 - **Download:** the server fetches the pieces from Telegram in order and streams them to the browser as one file. Range requests are supported, so an interrupted download can resume. The browser never sees a Telegram URL, because those URLs contain the bot token.
 
 ```
 Browser ──4 MB pieces──▶ PUT /api/uploads/:id/chunks/:n ──sendDocument──────▶ Telegram group
 Browser ◀──one stream─── GET /api/videos/:id/download   ◀──getFile + fetch─── Telegram group
                                       │
-                Postgres (Neon): users, sessions, videos, and where each piece is stored
+                Postgres (Neon): users, sessions, files, and where each piece is stored
 ```
 
 | Limit | Value | What the app does about it |
@@ -29,6 +29,10 @@ Browser ◀──one stream─── GET /api/videos/:id/download   ◀──get
 | Vercel function time (Fluid compute) | 300 s on Hobby, 800 s on Pro | Supports Range requests, so downloads can resume |
 | Telegram bot upload / download | 50 MB / 20 MB per file | Keeps pieces far below both |
 | Telegram messages to one group | 20 per minute | Waits and retries when Telegram says "too many requests" (about 80 MB/min) |
+
+## File types
+
+Any file type can be uploaded: videos, photos, music, PDFs, Office documents, ZIPs, files with no extension. Telegram stores every piece as a plain document, so photos and videos are never compressed, and the download is byte-for-byte the original. Downloads are always served as attachments, sandboxed and never "sniffed", so an uploaded HTML or SVG file can't run as a page on the site. The only limit is size (`MAX_UPLOAD_MB`, 200 MB by default).
 
 ## Set up
 
@@ -57,7 +61,7 @@ Keep using the same bot: a Telegram `file_id` only works for the bot that upload
 npm run dev
 ```
 
-Open the address it prints (usually http://localhost:3000), create an account and upload a video.
+Open the address it prints (usually http://localhost:3000), create an account and upload a file.
 
 Locally you don't need a database account. When `DATABASE_URL` is empty, the app creates a real Postgres database in the `.data/` folder (PGlite) and sets up its tables when it starts. Your data stays there between restarts. Delete `.data/` to start fresh. To use Neon locally instead, put its connection string in `DATABASE_URL` and run `npm run db:migrate`.
 

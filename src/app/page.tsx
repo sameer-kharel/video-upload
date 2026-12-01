@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, Film, ShieldCheck, Upload, UploadCloud } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FolderOpen, ShieldCheck, Upload, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { VideoGridSkeleton } from "@/components/skeletons";
@@ -28,12 +28,12 @@ async function Home({ searchParams }: { searchParams: PageProps<"/">["searchPara
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Videos</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Files</h1>
           <p className="mt-1 text-muted-foreground">Everything shared with the group, newest first.</p>
         </div>
         <Link href="/upload" className={buttonVariants()}>
           <Upload aria-hidden />
-          Upload a video
+          Upload a file
         </Link>
       </div>
 
@@ -78,14 +78,14 @@ function EmptyState({ firstPage }: { firstPage: boolean }) {
   return (
     <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed px-6 py-16 text-center">
       <span className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-        <Film className="size-6" aria-hidden />
+        <FolderOpen className="size-6" aria-hidden />
       </span>
-      <h2 className="mt-4 text-lg font-semibold">{firstPage ? "No videos yet" : "Nothing on this page"}</h2>
+      <h2 className="mt-4 text-lg font-semibold">{firstPage ? "Nothing shared yet" : "Nothing on this page"}</h2>
       <p className="mt-1 max-w-sm text-muted-foreground">
-        {firstPage ? "Be the first to share one with the group." : "You've reached the end of the list."}
+        {firstPage ? "Be the first to share something with the group." : "You've reached the end of the list."}
       </p>
       <Link href={firstPage ? "/upload" : "/"} className={cn(buttonVariants(), "mt-6")}>
-        {firstPage ? "Upload the first video" : "Back to the newest videos"}
+        {firstPage ? "Upload the first file" : "Back to the newest files"}
       </Link>
     </div>
   );
@@ -94,13 +94,13 @@ function EmptyState({ firstPage }: { firstPage: boolean }) {
 const FEATURES = [
   {
     icon: UploadCloud,
-    title: "Big files welcome",
-    text: "Videos are sent in small pieces, and a failed piece is retried, so a shaky connection won't ruin your upload.",
+    title: "Any file, big or small",
+    text: "Videos, photos, music, PDFs, any file. Big ones are sent in small pieces and retried, so a shaky connection won't ruin your upload.",
   },
   {
     icon: Download,
     title: "One-click downloads",
-    text: "Every video gets its own page and a download button. Interrupted downloads can pick up where they stopped.",
+    text: "Every file gets its own page and a download button. Interrupted downloads can pick up where they stopped.",
   },
   {
     icon: ShieldCheck,
@@ -117,10 +117,10 @@ function Landing() {
         Private to your group
       </span>
       <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        Share videos with your group
+        Share files with your group
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-lg text-pretty text-muted-foreground">
-        Upload a video once. Everyone you invite can find it and download it whenever they need it.
+        Upload a video, photo, song or PDF once. Everyone you invite can find it and download it whenever they need it.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Link href="/signup" className={cn(buttonVariants({ size: "lg" }), "h-11 px-6 text-base")}>
