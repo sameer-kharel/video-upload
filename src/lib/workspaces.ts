@@ -61,6 +61,9 @@ export type WorkspaceSummary = {
   ownerName: string;
   memberCount: number;
   fileCount: number;
+  totalBytes: number;
+  /** First few member names, for avatar stacks. */
+  memberNames: string[];
 };
 
 /** Every workspace the user belongs to: Personal first, then oldest to newest. */
@@ -75,12 +78,21 @@ export async function listMyWorkspaces(userId: string): Promise<WorkspaceSummary
       ownerName: user.name,
       memberCount: sql<number>`(select count(*)::int from workspace_members m where m.workspace_id = ${workspaces.id})`,
       fileCount: sql<number>`(select count(*)::int from videos v where v.workspace_id = ${workspaces.id} and v.status = 'ready')`,
+      totalBytes: sql<number>`(select coalesce(sum(v.size_bytes), 0)::float8 from videos v where v.workspace_id = ${workspaces.id} and v.status = 'ready')`,
+      memberNamesJoined: sql<string | null>`(select string_agg(s.name, '|') from (select u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspaces.id} order by m.joined_at limit 4) s)`,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .innerJoin(user, eq(user.id, workspaces.ownerId))
     .where(eq(workspaceMembers.userId, userId))
-    .orderBy(desc(workspaces.isPersonal), asc(workspaces.createdAt));
+    .orderBy(desc(workspaces.isPersonal), asc(workspaces.createdAt))
+    .then((rows) =>
+      rows.map(({ memberNamesJoined, ...row }) => ({
+        ...row,
+        totalBytes: Number(row.totalBytes),
+        memberNames: memberNamesJoined ? memberNamesJoined.split("|") : [],
+      })),
+    );
 }
 
 /** The workspace and the user's role in it, or null if they aren't a member. */

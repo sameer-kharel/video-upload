@@ -47,7 +47,7 @@ export function AccountForm({ name, username, email }: { name: string; username:
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="mt-8 grid gap-4 rounded-2xl border bg-card p-6">
+    <form onSubmit={onSubmit} noValidate className="grid gap-4 rounded-3xl border bg-card p-6 shadow-xs sm:p-7">
       <FormField
         id="account-name"
         label="Display name"
@@ -69,7 +69,7 @@ export function AccountForm({ name, username, email }: { name: string; username:
       />
       <FormField id="account-email" label="Email" value={email} disabled readOnly hint="You log in with this email or your username." />
       <div>
-        <Button type="submit" size="lg" className="h-10 px-5" disabled={saving || !changed}>
+        <Button type="submit" size="lg" className="bg-brand h-11 rounded-full px-6 text-white hover:opacity-95" disabled={saving || !changed}>
           {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
           Save changes
         </Button>

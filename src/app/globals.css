@@ -142,13 +142,80 @@
     background-position: -200% 0;
   }
 }
+/* An overlay, so the bar keeps its own background (e.g. the brand gradient). */
 .bar-shimmer {
-  background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.28) 50%, transparent 100%);
+  position: relative;
+  overflow: hidden;
+}
+.bar-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.35) 50%, transparent 100%);
   background-size: 200% 100%;
   animation: bar-shimmer 1.6s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar-shimmer {
+  .bar-shimmer::after {
+    animation: none;
+  }
+}
+
+/* ---------- Brand ---------- */
+:root {
+  --brand-from: oklch(0.585 0.233 277.117); /* indigo */
+  --brand-via: oklch(0.606 0.25 292.717); /* violet */
+  --brand-to: oklch(0.667 0.295 322.15); /* fuchsia */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --brand-from: oklch(0.673 0.182 276.935);
+    --brand-via: oklch(0.702 0.183 293.541);
+    --brand-to: oklch(0.74 0.238 322.16);
+  }
+}
+
+@layer utilities {
+  /* Brand gradient background, e.g. hero panels and the logo. */
+  .bg-brand {
+    background-image: linear-gradient(135deg, var(--brand-from), var(--brand-via) 55%, var(--brand-to));
+  }
+  /* Gradient-filled text for headline highlights. */
+  .text-brand {
+    background-image: linear-gradient(100deg, var(--brand-from), var(--brand-via) 50%, var(--brand-to));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  /* Faint grid that fades out, behind heroes. */
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklch, var(--foreground) 7%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklch, var(--foreground) 7%, transparent) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 30%, transparent 75%);
+  }
+  /* Room for the phone bottom bar and the home indicator. */
+  .pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+}
+
+/* Soft drifting glow blobs. */
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) scale(1.04);
+  }
+}
+.animate-float {
+  animation: float-slow 9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-float {
     animation: none;
   }
 }

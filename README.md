@@ -2,11 +2,11 @@
 
 Share files with the people you choose. Users sign up with a username and email, create **workspaces**, and add friends by username, by email or with an invite link. Only a workspace's members can see and download its files, and everyone also has a private **Personal** workspace. Any file type works (videos, photos, music, PDFs…). Storage is a private Telegram group behind the scenes (never shown in the app); the app is **Next.js 16** on **Vercel**.
 
-![Browse page](docs/screenshots/browse.png)
+![Dashboard](docs/screenshots/browse.png)
 
-| Uploading (Telegram asked us to wait) | Video page |
-|---|---|
-| ![Upload in progress](docs/screenshots/upload.png) | ![Video page](docs/screenshots/video.png) |
+| Upload (with a real preview) | File page | Phone |
+|---|---|---|
+| ![Upload](docs/screenshots/upload.png) | ![File page](docs/screenshots/video.png) | ![Phone](docs/screenshots/phone.png) |
 
 ## How it works
 

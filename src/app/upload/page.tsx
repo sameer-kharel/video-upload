@@ -13,9 +13,9 @@ export default function UploadPage({ searchParams }: PageProps<"/upload">) {
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Upload a file</h1>
-        <p className="mt-1 text-pretty text-muted-foreground">
-          Choose who can see it, then pick a video, photo, song, PDF or any other file.
+        <h1 className="text-3xl font-semibold tracking-tight">Upload a file</h1>
+        <p className="mt-1.5 text-pretty text-muted-foreground">
+          Videos, photos, songs, PDFs: any file. Choose who can see it, and only they can download it.
         </p>
       </div>
       <Suspense fallback={<UploadFormSkeleton />}>

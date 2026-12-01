@@ -18,7 +18,7 @@ export function FormField({
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className="h-10"
+        className="h-11 rounded-xl"
         {...inputProps}
       />
       {error ? (

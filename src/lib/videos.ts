@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, notLike, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { VIDEOS_PER_PAGE } from "@/lib/config";
 import { getDb } from "@/lib/db";
@@ -45,6 +45,14 @@ const newUploadSchema = z.object({
     .max(255, { error: "The file name is too long." }),
   mimeType: z.string().max(255).nullish(),
   workspaceId: z.string({ error: "Choose a workspace." }),
+  // Preview made in the browser: a small WebP/JPEG/PNG data URL.
+  thumbnail: z
+    .string()
+    .max(250_000)
+    .regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/)
+    .nullish()
+    .catch(null),
+  durationSeconds: z.number().int().min(0).max(10 * 24 * 3600).nullish().catch(null),
   sizeBytes: z
     .number({ error: "The file size is missing." })
     .int({ error: "The file size isn't valid." })
@@ -57,7 +65,7 @@ export async function createUpload(userId: string, input: unknown) {
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Those upload details aren't valid.");
   }
-  const { title, description, fileName, mimeType, sizeBytes, workspaceId } = parsed.data;
+  const { title, description, fileName, mimeType, sizeBytes, workspaceId, thumbnail, durationSeconds } = parsed.data;
   // You can only upload into workspaces you're a member of.
   await requireWorkspace(userId, workspaceId);
   const { maxUploadBytes, maxUploadMb, chunkSize } = getUploadLimits();
@@ -76,6 +84,8 @@ export async function createUpload(userId: string, input: unknown) {
       fileName,
       mimeType: resolveMimeType(fileName, mimeType),
       sizeBytes,
+      thumbnail: thumbnail ?? null,
+      durationSeconds: durationSeconds ?? null,
       chunkSize,
       totalChunks,
     })
@@ -203,7 +213,30 @@ export type VideoListItem = {
   uploaderName: string;
   workspaceId: string;
   workspaceName: string;
+  hasThumbnail: boolean;
+  durationSeconds: number | null;
 };
+
+export type FileFilter = "all" | "video" | "image" | "audio" | "other";
+
+function filterCondition(filter: FileFilter): SQL | undefined {
+  switch (filter) {
+    case "video":
+      return like(videos.mimeType, "video/%");
+    case "image":
+      return like(videos.mimeType, "image/%");
+    case "audio":
+      return like(videos.mimeType, "audio/%");
+    case "other":
+      return and(
+        notLike(videos.mimeType, "video/%"),
+        notLike(videos.mimeType, "image/%"),
+        notLike(videos.mimeType, "audio/%"),
+      );
+    default:
+      return undefined;
+  }
+}
 
 const listColumns = {
   id: videos.id,
@@ -217,19 +250,23 @@ const listColumns = {
   uploaderName: user.name,
   workspaceId: videos.workspaceId,
   workspaceName: workspaces.name,
+  // Only whether there is a preview: the image itself is served by /api/videos/:id/thumbnail.
+  hasThumbnail: sql<boolean>`(${videos.thumbnail} is not null)`,
+  durationSeconds: videos.durationSeconds,
 };
 
 /** Files in one workspace, newest first. The caller has already checked membership. */
 export async function listWorkspaceFiles(
   workspaceId: string,
   page: number,
+  filter: FileFilter = "all",
 ): Promise<{ items: VideoListItem[]; hasMore: boolean }> {
   const rows = await getDb()
     .select(listColumns)
     .from(videos)
     .innerJoin(user, eq(videos.userId, user.id))
     .innerJoin(workspaces, eq(videos.workspaceId, workspaces.id))
-    .where(and(eq(videos.workspaceId, workspaceId), eq(videos.status, "ready")))
+    .where(and(eq(videos.workspaceId, workspaceId), eq(videos.status, "ready"), filterCondition(filter)))
     .orderBy(desc(videos.createdAt))
     .limit(VIDEOS_PER_PAGE + 1)
     .offset((page - 1) * VIDEOS_PER_PAGE);
@@ -271,6 +308,8 @@ export async function getVideoDetail(videoId: string, userId: string) {
       workspaceId: videos.workspaceId,
       workspaceName: workspaces.name,
       workspaceIsPersonal: workspaces.isPersonal,
+      hasThumbnail: sql<boolean>`(${videos.thumbnail} is not null)`,
+      durationSeconds: videos.durationSeconds,
     })
     .from(videos)
     .innerJoin(user, eq(videos.userId, user.id))
@@ -282,6 +321,21 @@ export async function getVideoDetail(videoId: string, userId: string) {
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready")))
     .limit(1);
   return row ?? null;
+}
+
+/** A file's preview image (data URL), only for members of its workspace. */
+export async function getThumbnail(videoId: string, userId: string): Promise<string | null> {
+  if (!isUuid(videoId)) return null;
+  const [row] = await getDb()
+    .select({ thumbnail: videos.thumbnail })
+    .from(videos)
+    .innerJoin(
+      workspaceMembers,
+      and(eq(workspaceMembers.workspaceId, videos.workspaceId), eq(workspaceMembers.userId, userId)),
+    )
+    .where(eq(videos.id, videoId))
+    .limit(1);
+  return row?.thumbnail ?? null;
 }
 
 /* ------------------------------------------------------------------ */

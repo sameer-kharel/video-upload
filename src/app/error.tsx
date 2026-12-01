@@ -1,6 +1,6 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -10,15 +10,16 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
   }, [error]);
 
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center py-16 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-destructive/10">
-        <TriangleAlert className="size-6 text-destructive" aria-hidden />
+    <div className="mx-auto flex max-w-md flex-col items-center py-16 text-center sm:py-24">
+      <span className="grid size-20 place-items-center rounded-3xl border bg-card shadow-lg">
+        <TriangleAlert className="size-9 text-destructive" aria-hidden />
       </span>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight">Something went wrong</h1>
+      <h1 className="mt-6 text-3xl font-semibold tracking-tight">Something went wrong</h1>
       <p className="mt-2 text-pretty text-muted-foreground">
         This page couldn&apos;t load. It&apos;s usually temporary, so try again in a moment.
       </p>
-      <Button className="mt-6" onClick={() => retry()}>
+      <Button size="lg" className="mt-8 h-11 rounded-full px-6" onClick={() => retry()}>
+        <RotateCw aria-hidden />
         Try again
       </Button>
     </div>

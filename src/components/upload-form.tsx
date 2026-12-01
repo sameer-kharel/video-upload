@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Lock, UploadCloud, Users, X } from "lucide-react";
+import { AlertCircle, Check, Lock, RefreshCw, UploadCloud, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fileKind, FILE_TYPES_LABEL, formatLabel, titleFromFileName, validateFile } from "@/lib/file-types";
 import { formatBytes } from "@/lib/format";
+import { formatDuration, gradientFor, KIND_STYLE } from "@/lib/palette";
+import { makePreview, type FilePreview } from "@/lib/thumbnail";
 import { readError, readRetryAfter, runPool, sleep, TransferTracker } from "@/lib/transfer";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +69,8 @@ export function UploadForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [tracker, setTracker] = useState<TransferTracker | null>(null);
   const [doneSession, setDoneSession] = useState<UploadSession | null>(null);
+  const [preview, setPreview] = useState<FilePreview | null>(null);
+  const previewRef = useRef<Promise<FilePreview> | null>(null);
   const sessionRef = useRef<UploadSession | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -94,6 +98,12 @@ export function UploadForm({
     sessionRef.current = null;
     setFailure(null);
     setStage("editing");
+    setPreview(null);
+    const making = makePreview(next);
+    previewRef.current = making;
+    void making.then((result) => {
+      if (previewRef.current === making) setPreview(result);
+    });
     if (!titleEdited) {
       setTitle(titleFromFileName(next.name));
       setTitleError(null);
@@ -108,6 +118,8 @@ export function UploadForm({
     setStage("editing");
     if (!keepFile) {
       setFile(null);
+      setPreview(null);
+      previewRef.current = null;
       setFileError(null);
       setTitle("");
       setTitleEdited(false);
@@ -180,6 +192,9 @@ export function UploadForm({
     try {
       let session = sessionRef.current;
       if (!session) {
+        const made = previewRef.current
+          ? await Promise.race([previewRef.current, sleep(4000).then(() => null)])
+          : null;
         const response = await fetch("/api/uploads", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -190,6 +205,8 @@ export function UploadForm({
             mimeType: currentFile.type,
             sizeBytes: currentFile.size,
             workspaceId,
+            thumbnail: made?.thumbnail ?? undefined,
+            durationSeconds: made?.durationSeconds ?? undefined,
           }),
           signal: controller.signal,
         });
@@ -264,26 +281,37 @@ export function UploadForm({
   /* ---------- Done ---------- */
   if (stage === "done" && doneSession) {
     return (
-      <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-12 text-center shadow-sm">
-        <span className="grid size-16 place-items-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="size-8" aria-hidden />
-        </span>
-        <h2 className="mt-5 text-xl font-semibold">Uploaded</h2>
-        <p className="mt-1 max-w-sm text-pretty text-muted-foreground">
+      <div className="relative overflow-hidden rounded-3xl border bg-card px-6 py-12 text-center shadow-sm">
+        <div className="bg-brand pointer-events-none absolute inset-x-0 -top-24 mx-auto h-48 w-2/3 rounded-full opacity-20 blur-3xl" aria-hidden />
+        <div className="relative mx-auto w-fit">
+          {preview?.thumbnail ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
+            <img src={preview.thumbnail} alt="" className="h-28 w-44 rounded-2xl object-cover shadow-lg ring-1 ring-border" />
+          ) : (
+            <span className={cn("grid size-20 place-items-center rounded-3xl bg-gradient-to-br text-white shadow-lg", KIND_STYLE[fileKind(file?.name ?? "", file?.type)].solid)}>
+              <FileIcon kind={fileKind(file?.name ?? "", file?.type)} className="size-9" />
+            </span>
+          )}
+          <span className="absolute -right-3 -bottom-3 grid size-10 place-items-center rounded-full bg-emerald-500 text-white shadow-lg ring-4 ring-card">
+            <Check className="size-5" aria-hidden />
+          </span>
+        </div>
+        <h2 className="relative mt-7 text-2xl font-semibold tracking-tight">Uploaded</h2>
+        <p className="relative mx-auto mt-1.5 max-w-sm text-pretty text-muted-foreground">
           “{title.trim()}” is in {workspace?.isPersonal ? "your Personal workspace" : workspace?.name}.{" "}
           {audience(workspace)}
         </p>
-        <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <Link href={`/videos/${doneSession.videoId}`} className={cn(buttonVariants({ size: "lg" }), "h-10 px-5")}>
+        <div className="relative mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <Link href={`/videos/${doneSession.videoId}`} className={cn(buttonVariants({ size: "lg" }), "bg-brand h-11 rounded-full px-6 text-white hover:opacity-95")}>
             View file
           </Link>
           <Link
             href={`/w/${doneSession.workspaceId}`}
-            className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-10 px-5")}
+            className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-11 rounded-full px-6")}
           >
             Open workspace
           </Link>
-          <Button variant="ghost" size="lg" className="h-10 px-5" onClick={() => reset(false)}>
+          <Button variant="ghost" size="lg" className="h-11 rounded-full px-6" onClick={() => reset(false)}>
             Upload another
           </Button>
         </div>
@@ -310,6 +338,7 @@ export function UploadForm({
           view={view}
           total={file.size}
           done={stage === "finishing"}
+          preview={preview?.thumbnail}
         >
           {stage === "failed" ? (
             <>
@@ -347,134 +376,213 @@ export function UploadForm({
   }
 
   /* ---------- Choose file and details ---------- */
+  const kind = file ? fileKind(file.name, file.type) : null;
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-6">
-      <div className="grid gap-1.5">
-        <Label htmlFor="upload-workspace">Share with</Label>
-        <div className="relative">
-          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground">
-            {workspace?.isPersonal ? <Lock className="size-4" aria-hidden /> : <Users className="size-4" aria-hidden />}
-          </span>
-          <select
-            id="upload-workspace"
-            value={workspaceId}
-            onChange={(event) => setWorkspaceId(event.target.value)}
-            className="h-10 w-full appearance-none rounded-lg border border-input bg-transparent pr-9 pl-9 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+    <form onSubmit={onSubmit} noValidate className="space-y-8">
+      <Step number={1} title="Pick a file">
+        {file && kind ? (
+          <div className="overflow-hidden rounded-3xl border bg-card shadow-xs">
+            <div className={cn("relative grid aspect-[16/8] place-items-center bg-gradient-to-br", KIND_STYLE[kind].wash)}>
+              {preview?.thumbnail ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
+                <img src={preview.thumbnail} alt="" className="absolute inset-0 size-full object-cover" />
+              ) : (
+                <span className={cn("grid place-items-center rounded-2xl bg-gradient-to-br p-4 text-white shadow-lg", KIND_STYLE[kind].solid)}>
+                  <FileIcon kind={kind} className="size-9" />
+                </span>
+              )}
+              {preview?.durationSeconds ? (
+                <span className="absolute right-3 bottom-3 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums">
+                  {formatDuration(preview.durationSeconds)}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{file.name}</p>
+                <p className="text-sm text-muted-foreground">
+                  {KIND_STYLE[kind].label} · {formatLabel(file.name)} · {formatBytes(file.size)}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  setFile(null);
+                  setPreview(null);
+                  previewRef.current = null;
+                }}
+              >
+                <RefreshCw aria-hidden />
+                Change
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <label
+            htmlFor={inputId}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+            }}
+            onDrop={onDrop}
+            className={cn(
+              "group relative flex cursor-pointer flex-col items-center justify-center gap-4 overflow-hidden rounded-3xl border-2 border-dashed bg-card px-6 py-14 text-center transition-all hover:border-primary/60 hover:bg-primary/[0.03] has-[input:focus-visible]:border-primary has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50 sm:py-16",
+              dragging && "scale-[1.01] border-primary bg-primary/5",
+              fileError && "border-destructive/60",
+            )}
           >
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.isPersonal
-                  ? "Personal (only you)"
-                  : `${w.name} · ${w.memberCount} ${w.memberCount === 1 ? "member" : "members"}`}
-              </option>
-            ))}
-          </select>
-          <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-            ▼
-          </span>
-        </div>
-        <p className="text-xs text-muted-foreground">{audience(workspace)}</p>
-      </div>
+            <span className="bg-brand grid size-16 place-items-center rounded-2xl text-white shadow-lg shadow-primary/30 transition-transform group-hover:-translate-y-1">
+              <UploadCloud className="size-8" aria-hidden />
+            </span>
+            <span className="text-lg font-semibold">
+              {dragging ? "Drop it here" : "Drop a file here"}
+              <span className="block text-base font-normal text-muted-foreground">
+                or <span className="font-medium text-primary underline underline-offset-4">browse your device</span>
+              </span>
+            </span>
+            <span id={`${inputId}-help`} className="text-sm text-pretty text-muted-foreground">
+              {FILE_TYPES_LABEL} Up to {maxUploadMb} MB.
+            </span>
+            <input
+              id={inputId}
+              type="file"
+              className="sr-only"
+              aria-describedby={fileError ? `${inputId}-error` : `${inputId}-help`}
+              onChange={(event) => {
+                chooseFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </label>
+        )}
+        {fileError ? (
+          <p id={`${inputId}-error`} role="alert" className="mt-2 text-sm text-destructive">
+            {fileError}
+          </p>
+        ) : null}
+      </Step>
 
-      {file ? (
-        <div className="flex items-center gap-3 rounded-xl border bg-muted/30 p-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-            <FileIcon kind={fileKind(file.name, file.type)} className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{file.name}</p>
-            <p className="text-sm text-muted-foreground">
-              {formatBytes(file.size)} · {formatLabel(file.name)}
+      <Step number={2} title="Who can see it">
+        <fieldset>
+          <legend className="sr-only">Share with</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {workspaces.map((w) => {
+              const selected = w.id === workspaceId;
+              return (
+                <label
+                  key={w.id}
+                  className={cn(
+                    "relative flex cursor-pointer items-center gap-3 rounded-2xl border bg-card p-3.5 transition-all has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50",
+                    selected ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary" : "hover:border-foreground/20",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="workspace"
+                    value={w.id}
+                    checked={selected}
+                    onChange={() => setWorkspaceId(w.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    className={cn(
+                      "grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-semibold text-white",
+                      w.isPersonal ? "from-slate-700 to-slate-900 dark:from-slate-600 dark:to-slate-800" : gradientFor(w.id),
+                    )}
+                    aria-hidden
+                  >
+                    {w.isPersonal ? <Lock className="size-4" /> : <Users className="size-4" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{w.isPersonal ? "Personal" : w.name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {w.isPersonal ? "Only you" : `${w.memberCount} ${w.memberCount === 1 ? "member" : "members"}`}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "grid size-5 shrink-0 place-items-center rounded-full border",
+                      selected ? "border-primary bg-primary text-primary-foreground" : "border-input",
+                    )}
+                  >
+                    {selected ? <Check className="size-3" /> : null}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+        <p className="mt-2.5 text-sm text-muted-foreground">{audience(workspace)}</p>
+      </Step>
+
+      <Step number={3} title="Add details">
+        <div className="space-y-4 rounded-3xl border bg-card p-5 shadow-xs">
+          <div className="grid gap-1.5">
+            <Label htmlFor="upload-title">Title</Label>
+            <Input
+              id="upload-title"
+              value={title}
+              maxLength={120}
+              className="h-11"
+              placeholder="e.g. Saturday match highlights"
+              aria-invalid={titleError ? true : undefined}
+              aria-describedby="upload-title-note"
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setTitleEdited(true);
+                setTitleError(null);
+              }}
+            />
+            <p id="upload-title-note" className={cn("text-xs", titleError ? "text-sm text-destructive" : "text-muted-foreground")}>
+              {titleError ?? `${title.length}/120`}
             </p>
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setFile(null)}>
-            <X aria-hidden />
-            Change
-          </Button>
+          <div className="grid gap-1.5">
+            <Label htmlFor="upload-description">
+              Description <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id="upload-description"
+              rows={3}
+              maxLength={2000}
+              value={description}
+              placeholder="Add a note for the people who will see it"
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </div>
         </div>
-      ) : (
-        <label
-          htmlFor={inputId}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
-          }}
-          onDrop={onDrop}
-          className={cn(
-            "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-colors hover:border-primary/60 hover:bg-primary/5 has-[input:focus-visible]:border-primary has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50",
-            dragging && "border-primary bg-primary/5",
-            fileError && "border-destructive/60",
-          )}
-        >
-          <span className="grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
-            <UploadCloud className="size-7" aria-hidden />
-          </span>
-          <span className="text-base font-medium">
-            Drop a file here, or <span className="text-primary underline underline-offset-4">browse</span>
-          </span>
-          <span id={`${inputId}-help`} className="text-sm text-muted-foreground">
-            {FILE_TYPES_LABEL} Up to {maxUploadMb} MB.
-          </span>
-          <input
-            id={inputId}
-            type="file"
-            className="sr-only"
-            aria-describedby={fileError ? `${inputId}-error` : `${inputId}-help`}
-            onChange={(event) => {
-              chooseFile(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
-        </label>
-      )}
-      {fileError ? (
-        <p id={`${inputId}-error`} role="alert" className="-mt-3 text-sm text-destructive">
-          {fileError}
-        </p>
-      ) : null}
+      </Step>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor="upload-title">Title</Label>
-        <Input
-          id="upload-title"
-          value={title}
-          maxLength={120}
-          className="h-10"
-          placeholder="e.g. Saturday match highlights"
-          aria-invalid={titleError ? true : undefined}
-          aria-describedby="upload-title-note"
-          onChange={(event) => {
-            setTitle(event.target.value);
-            setTitleEdited(true);
-            setTitleError(null);
-          }}
-        />
-        <p id="upload-title-note" className={cn("text-xs", titleError ? "text-sm text-destructive" : "text-muted-foreground")}>
-          {titleError ?? `${title.length}/120`}
-        </p>
-      </div>
-
-      <div className="grid gap-1.5">
-        <Label htmlFor="upload-description">
-          Description <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Textarea
-          id="upload-description"
-          rows={3}
-          maxLength={2000}
-          value={description}
-          placeholder="Add a note for the people who will see it"
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </div>
-
-      <Button type="submit" size="lg" className="h-11 w-full text-base sm:w-auto sm:px-8" disabled={!file}>
+      <Button
+        type="submit"
+        size="lg"
+        className="bg-brand h-12 w-full rounded-full text-base text-white shadow-lg shadow-primary/25 hover:opacity-95 disabled:opacity-50 sm:w-auto sm:px-10"
+        disabled={!file}
+      >
         <UploadCloud aria-hidden />
         Upload
       </Button>
     </form>
+  );
+}
+
+function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-3 flex items-center gap-2.5 font-semibold">
+        <span className="grid size-7 place-items-center rounded-full bg-foreground text-xs font-semibold text-background tabular-nums">
+          {number}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
   );
 }

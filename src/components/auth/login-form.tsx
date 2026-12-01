@@ -72,7 +72,7 @@ export function LoginForm() {
         error={errors.password}
         required
       />
-      <Button type="submit" size="lg" className="mt-2 h-10" disabled={submitting}>
+      <Button type="submit" size="lg" className="bg-brand mt-2 h-11 rounded-xl text-base text-white shadow-md shadow-primary/25 hover:opacity-95" disabled={submitting}>
         {submitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
         {submitting ? "Logging in…" : "Log in"}
       </Button>

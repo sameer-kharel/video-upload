@@ -26,8 +26,8 @@ export function JoinButton({ code }: { code: string }) {
   }
 
   return (
-    <div className="mt-7 flex flex-col items-center gap-2">
-      <Button size="lg" className="h-11 px-8 text-base" onClick={join} disabled={joining}>
+    <div className="mt-8 flex flex-col items-center gap-2">
+      <Button size="lg" className="bg-brand h-12 rounded-full px-10 text-base text-white shadow-lg shadow-primary/30 hover:opacity-95" onClick={join} disabled={joining}>
         {joining ? <Loader2 className="animate-spin" aria-hidden /> : null}
         Join workspace
       </Button>

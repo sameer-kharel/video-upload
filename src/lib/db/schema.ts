@@ -83,6 +83,10 @@ export const videos = pgTable(
     totalChunks: integer("total_chunks").notNull(),
     status: videoStatus("status").notNull().default("uploading"),
     downloadCount: integer("download_count").notNull().default(0),
+    /** Small preview image made in the browser at upload time (data URL, ≤ ~180 KB). */
+    thumbnail: text("thumbnail"),
+    /** Length of a video or audio file, read in the browser at upload time. */
+    durationSeconds: integer("duration_seconds"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },

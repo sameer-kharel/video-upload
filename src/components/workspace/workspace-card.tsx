@@ -1,33 +1,73 @@
-import { ChevronRight, Lock, Users } from "lucide-react";
+import { ArrowUpRight, Lock } from "lucide-react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import { pluralize } from "@/lib/format";
+import { AvatarStack } from "@/components/avatar";
+import { formatBytes, pluralize } from "@/lib/format";
+import { gradientFor, initials } from "@/lib/palette";
+import { cn } from "@/lib/utils";
 import type { WorkspaceSummary } from "@/lib/workspaces";
 
-export function WorkspaceCard({ workspace }: { workspace: WorkspaceSummary }) {
-  const Icon = workspace.isPersonal ? Lock : Users;
-  const who = workspace.isPersonal
-    ? "Only you"
-    : `${pluralize(workspace.memberCount, "member")} · ${workspace.role === "owner" ? "you own it" : `by ${workspace.ownerName}`}`;
+/** A workspace's own color mark: a lock for Personal, initials otherwise. */
+export function WorkspaceMark({
+  id,
+  name,
+  isPersonal,
+  className,
+}: {
+  id: string;
+  name: string;
+  isPersonal: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid shrink-0 place-items-center rounded-2xl bg-gradient-to-br font-semibold text-white shadow-md",
+        isPersonal ? "from-slate-700 to-slate-900 dark:from-slate-600 dark:to-slate-800" : gradientFor(id),
+        className,
+      )}
+    >
+      {isPersonal ? <Lock className="size-1/3" /> : initials(name)}
+    </span>
+  );
+}
 
+export function WorkspaceCard({ workspace }: { workspace: WorkspaceSummary }) {
   return (
     <Link
       href={`/w/${workspace.id}`}
-      className="group flex items-center gap-4 rounded-xl border bg-card p-4 transition-shadow outline-none hover:shadow-md focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group relative flex h-full flex-col gap-4 overflow-hidden rounded-2xl border bg-card p-5 shadow-xs transition-all duration-300 outline-none hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/5 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate font-medium">{workspace.name}</span>
-          {workspace.isPersonal ? <Badge variant="secondary">Private</Badge> : null}
-        </span>
-        <span className="block truncate text-sm text-muted-foreground">
-          {who} · {pluralize(workspace.fileCount, "file")}
-        </span>
-      </span>
-      <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+      <div className="flex items-start justify-between gap-3">
+        <WorkspaceMark id={workspace.id} name={workspace.name} isPersonal={workspace.isPersonal} className="size-12 text-base" />
+        <ArrowUpRight
+          className="size-5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+          aria-hidden
+        />
+      </div>
+      <div className="min-w-0">
+        <p className="flex items-center gap-2">
+          <span className="truncate text-base font-semibold tracking-tight">{workspace.name}</span>
+          {workspace.isPersonal ? (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.7rem] font-medium text-muted-foreground">Private</span>
+          ) : workspace.role === "owner" ? (
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.7rem] font-medium text-primary">Owner</span>
+          ) : null}
+        </p>
+        <p className="mt-0.5 truncate text-sm text-muted-foreground">
+          {pluralize(workspace.fileCount, "file")} · {formatBytes(workspace.totalBytes)}
+        </p>
+      </div>
+      <div className="mt-auto flex items-center justify-between gap-2 border-t pt-4">
+        {workspace.isPersonal ? (
+          <span className="text-sm text-muted-foreground">Only you</span>
+        ) : (
+          <>
+            <AvatarStack names={workspace.memberNames} total={workspace.memberCount} />
+            <span className="text-sm text-muted-foreground">{pluralize(workspace.memberCount, "member")}</span>
+          </>
+        )}
+      </div>
     </Link>
   );
 }

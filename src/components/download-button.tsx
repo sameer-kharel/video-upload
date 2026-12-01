@@ -174,7 +174,7 @@ export function DownloadButton({
         onClick={downloading ? cancel : start}
         aria-label={downloading ? `Cancel download of ${file.title}` : `Download ${file.title}`}
         title={downloading ? "Cancel download" : undefined}
-        className={cn("relative z-10 min-w-24 overflow-hidden tabular-nums", className)}
+        className={cn("relative z-10 min-w-24 overflow-hidden rounded-full tabular-nums", className)}
       >
         {downloading ? (
           <span
@@ -245,7 +245,11 @@ export function DownloadButton({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <Button size="lg" className="h-12 gap-2 px-7 text-base" onClick={start}>
+      <Button
+        size="lg"
+        className="bg-brand h-12 w-full gap-2 rounded-xl px-7 text-base text-white shadow-lg shadow-primary/25 hover:opacity-95"
+        onClick={start}
+      >
         <Download className="size-5" aria-hidden />
         {stage === "failed" ? "Try again" : `Download (${formatBytes(file.sizeBytes)})`}
       </Button>

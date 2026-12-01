@@ -14,7 +14,7 @@ export default function MembersPage({ params, searchParams }: PageProps<"/w/[id]
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-3xl space-y-4" aria-busy="true">
+        <div className="mx-auto max-w-4xl space-y-4" aria-busy="true">
           <Skeleton className="h-16" />
           <Skeleton className="h-40" />
           <Skeleton className="h-56" />
@@ -53,11 +53,13 @@ async function Members({
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <WorkspaceHeader
+        id={id}
         name={workspace.name}
         isPersonal={false}
         role={workspace.role}
+        memberNames={members.map((m) => m.name)}
         memberCount={members.length}
         back={{ href: `/w/${id}`, label: `Back to ${workspace.name}` }}
       />

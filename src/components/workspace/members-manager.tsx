@@ -4,6 +4,7 @@ import { Check, Copy, Link2, Loader2, LogOut, RefreshCw, UserPlus } from "lucide
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,10 +14,27 @@ import { readError } from "@/lib/transfer";
 
 type Member = { id: string; name: string; username: string; role: "owner" | "member"; joinedAt: string };
 
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function Section({
+  title,
+  description,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  description?: string;
+  icon?: typeof UserPlus;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="rounded-2xl border bg-card p-5 sm:p-6">
-      <h2 className="font-semibold">{title}</h2>
+    <section className="rounded-3xl border bg-card p-5 shadow-xs sm:p-6">
+      <h2 className="flex items-center gap-2 font-semibold">
+        {Icon ? (
+          <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
+            <Icon className="size-4" aria-hidden />
+          </span>
+        ) : null}
+        {title}
+      </h2>
       {description ? <p className="mt-1 text-sm text-pretty text-muted-foreground">{description}</p> : null}
       <div className="mt-4">{children}</div>
     </section>
@@ -136,9 +154,9 @@ export function MembersManager({
   }
 
   return (
-    <div className="mt-8 space-y-5">
+    <div className="mt-6 space-y-5">
       {justCreated && isOwner ? (
-        <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">
+        <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm text-pretty">
           <strong className="font-medium">{workspace.name} is ready.</strong> Now add the people you want to share
           with. They&apos;ll see every file uploaded here.
         </div>
@@ -147,6 +165,7 @@ export function MembersManager({
       {isOwner ? (
         <Section
           title="Add people"
+          icon={UserPlus}
           description="Add someone who already has an account, by their username or email address."
         >
           <form onSubmit={addPerson} noValidate className="flex flex-col gap-2 sm:flex-row sm:items-start">
@@ -184,6 +203,7 @@ export function MembersManager({
       {isOwner && inviteUrl ? (
         <Section
           title="Invite link"
+          icon={Link2}
           description="Anyone with this link can join after signing up or logging in. Share it with people who don't have an account yet."
         >
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -216,9 +236,7 @@ export function MembersManager({
             const canRemove = isOwner && member.role !== "owner";
             return (
               <li key={member.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                  {member.name.trim().slice(0, 1).toUpperCase() || "?"}
-                </span>
+                <Avatar name={member.name} size="md" />
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 truncate font-medium">
                     {member.name}
