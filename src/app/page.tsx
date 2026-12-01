@@ -228,7 +228,6 @@ function Landing() {
   return (
     <div className="-mt-6 sm:-mt-10">
       <section className="relative pt-12 pb-8 text-center sm:pt-20">
-        <div className="bg-grid pointer-events-none absolute inset-x-0 -top-10 -z-10 h-[560px]" aria-hidden />
         <div className="bg-brand animate-float pointer-events-none absolute top-10 -left-24 -z-10 size-72 rounded-full opacity-20 blur-3xl" aria-hidden />
         <div className="bg-brand animate-float pointer-events-none absolute top-40 -right-24 -z-10 size-72 rounded-full opacity-20 blur-3xl [animation-delay:-4s]" aria-hidden />
 
