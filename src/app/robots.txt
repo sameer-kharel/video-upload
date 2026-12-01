@@ -1,0 +1,8 @@
+User-Agent: *
+Allow: /
+Disallow: /api/
+Disallow: /w/
+Disallow: /videos/
+Disallow: /join/
+Disallow: /upload
+Disallow: /account

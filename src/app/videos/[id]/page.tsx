@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Avatar } from "@/components/avatar";
+import { DeleteFileButton } from "@/components/delete-file-button";
 import { DownloadButton } from "@/components/download-button";
 import { FileThumb } from "@/components/file-thumb";
 import { VideoDetailSkeleton } from "@/components/skeletons";
@@ -36,6 +37,7 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
   const kind = fileKind(video.fileName, video.mimeType);
   const style = KIND_STYLE[kind];
   const uploadedByYou = video.uploaderId === user.id;
+  const canDelete = uploadedByYou || video.workspaceOwnerId === user.id;
   const facts = [
     { label: "Size", value: formatBytes(video.sizeBytes), icon: HardDrive },
     { label: "Type", value: `${style.label} · ${formatLabel(video.fileName)}`, icon: Tag },
@@ -118,6 +120,12 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
               (it can resume if interrupted).
             </p>
           </div>
+
+          {canDelete ? (
+            <div className="mt-6 flex justify-end border-t pt-4">
+              <DeleteFileButton fileId={video.id} title={video.title} shared={!video.workspaceIsPersonal} />
+            </div>
+          ) : null}
         </article>
       </div>
     </div>

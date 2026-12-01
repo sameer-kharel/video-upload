@@ -20,7 +20,7 @@ export async function startLocalDb(): Promise<void> {
     const db = drizzle(new PGlite(LOCAL_DB_DIR), { schema });
     await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
     holder.db = db;
-    console.log(`Using the local database in ${path.relative(process.cwd(), LOCAL_DB_DIR) || LOCAL_DB_DIR} (set DATABASE_URL to use Neon instead).`);
+    console.log(`Using the local database in ${path.relative(process.cwd(), LOCAL_DB_DIR) || LOCAL_DB_DIR} (set DATABASE_URL to use Supabase or Neon instead).`);
   })();
   await holder.ready;
 }

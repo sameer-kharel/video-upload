@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 import { username } from "better-auth/plugins";
 import { APP_NAME } from "@/lib/config";
 import { getDb } from "@/lib/db";
-import { account, session, user, verification } from "@/lib/db/schema";
+import { account, rateLimit, session, user, verification } from "@/lib/db/schema";
 import { getAuthEnv, getAuthSecret } from "@/lib/env";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -47,13 +47,19 @@ function createAuth() {
     baseURL: resolveBaseURL(env.BETTER_AUTH_URL),
     database: drizzleAdapter(getDb(), {
       provider: "pg",
-      schema: { user, session, account, verification },
+      schema: { user, session, account, verification, rateLimit },
     }),
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
+    },
+    // Limits repeated sign-in/sign-up attempts (brute force). Counts live in the
+    // database because Vercel runs many separate instances that don't share memory.
+    rateLimit: {
+      enabled: process.env.NODE_ENV === "production",
+      storage: "database",
     },
     // Usernames (3–30 letters, numbers, "_" or "."; stored lowercase) so people
     // can sign in with them and be added to workspaces by them.

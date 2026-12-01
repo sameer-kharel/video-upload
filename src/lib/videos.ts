@@ -308,6 +308,7 @@ export async function getVideoDetail(videoId: string, userId: string) {
       workspaceId: videos.workspaceId,
       workspaceName: workspaces.name,
       workspaceIsPersonal: workspaces.isPersonal,
+      workspaceOwnerId: workspaces.ownerId,
       hasThumbnail: sql<boolean>`(${videos.thumbnail} is not null)`,
       durationSeconds: videos.durationSeconds,
     })
@@ -321,6 +322,50 @@ export async function getVideoDetail(videoId: string, userId: string) {
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready")))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Deletes a file. Allowed for the person who uploaded it and for the workspace
+ * owner. Returns where its pieces were stored, so they can be removed from storage.
+ */
+export async function deleteFile(videoId: string, userId: string) {
+  if (!isUuid(videoId)) throw new HttpError(404, "File not found.");
+  const db = getDb();
+  const [found] = await db
+    .select({ uploaderId: videos.userId, workspaceId: videos.workspaceId, ownerId: workspaces.ownerId })
+    .from(videos)
+    .innerJoin(workspaces, eq(workspaces.id, videos.workspaceId))
+    .innerJoin(
+      workspaceMembers,
+      and(eq(workspaceMembers.workspaceId, videos.workspaceId), eq(workspaceMembers.userId, userId)),
+    )
+    .where(eq(videos.id, videoId))
+    .limit(1);
+  if (!found) throw new HttpError(404, "File not found.");
+  if (found.uploaderId !== userId && found.ownerId !== userId) {
+    throw new HttpError(403, "Only the person who uploaded this file, or the workspace owner, can delete it.");
+  }
+  const parts = await db
+    .select({ chatId: videoChunks.tgChatId, messageId: videoChunks.tgMessageId })
+    .from(videoChunks)
+    .where(eq(videoChunks.videoId, videoId));
+  await db.delete(videos).where(eq(videos.id, videoId)); // its pieces' rows go with it (cascade)
+  return { workspaceId: found.workspaceId, parts };
+}
+
+/** Removes a deleted file's pieces from the storage group. Best effort: failures are only logged. */
+export async function removeStoredParts(parts: { chatId: string; messageId: number }[]) {
+  const byChat = new Map<string, number[]>();
+  for (const part of parts) byChat.set(part.chatId, [...(byChat.get(part.chatId) ?? []), part.messageId]);
+  for (const [chatId, ids] of byChat) {
+    for (let i = 0; i < ids.length; i += 100) {
+      try {
+        await getTelegram().deleteMessages(chatId, ids.slice(i, i + 100));
+      } catch (error) {
+        console.error("Couldn't remove stored pieces:", error instanceof Error ? error.message : error);
+      }
+    }
+  }
 }
 
 /** A file's preview image (data URL), only for members of its workspace. */

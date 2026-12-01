@@ -213,6 +213,11 @@ export function createTelegramClient({
     deleteMessage(chatId: string, messageId: number) {
       return call<boolean>("deleteMessage", { chat_id: chatId, message_id: messageId });
     },
+
+    /** Deletes up to 100 messages in one call. */
+    deleteMessages(chatId: string, messageIds: number[]) {
+      return call<boolean>("deleteMessages", { chat_id: chatId, message_ids: messageIds });
+    },
   };
 }
 

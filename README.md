@@ -12,8 +12,8 @@ Share files with the people you choose. Users sign up with a username and email,
 
 Vercel and Telegram both cap how big a single request can be, so a file never travels in one piece:
 
-- **Upload:** the browser splits the file into 4 MB pieces and sends them one at a time. The server forwards each piece to the Telegram group as a document, and saves its Telegram `file_id` in Postgres. When every piece has arrived, the file is marked ready.
-- **Download:** the server fetches the pieces from Telegram in order and streams them to the browser as one file. Range requests are supported, so an interrupted download can resume. The browser never sees a Telegram URL, because those URLs contain the bot token.
+- **Upload:** the browser splits the file into 4 MB pieces and sends 3 at a time. The server forwards each piece to the Telegram group as a document, and saves its Telegram `file_id` in Postgres. When every piece has arrived, the file is marked ready.
+- **Download:** the browser asks for 4 pieces at a time. The server fetches each one from Telegram and passes it on, and the browser joins them into the original file. The same route can also stream the whole file in order, with Range requests, so the browser's own downloader can resume an interrupted download. The browser never sees a Telegram URL, because those URLs contain the bot token.
 
 ```
 Browser ──4 MB pieces──▶ PUT /api/uploads/:id/chunks/:n ──sendDocument──────▶ Telegram group
@@ -35,10 +35,18 @@ Browser ◀──one stream─── GET /api/videos/:id/download   ◀──get
 - **Personal workspace:** every account gets one. Only you can see what's in it.
 - **Shared workspaces:** anyone can create one (they become its owner). The owner adds people who already have an account by **@username or email**, or shares an **invite link** (`/join/…`). Someone without an account who opens the link signs up and lands back on the invite.
 - **Who can do what:** members can see, upload and download every file in the workspace. Only the owner can add or remove people, rename the workspace or make a new invite link (the old link stops working). Members can leave.
+- **Deleting files:** the person who uploaded a file, or the workspace owner, can delete it from its page. It disappears for everyone at once, and its pieces are then removed from the Telegram group. Telegram only lets a bot delete its own messages for 48 hours, unless it's an admin with **Delete messages** permission, so keep the bot an admin.
 - **Privacy:** a file belongs to exactly one workspace. Anyone who isn't a member gets "not found" for its page and its download, as if it didn't exist.
 - **Accounts:** usernames are 3–30 letters, numbers, `.` or `_`. You can log in with your email or your username, and change your name and username on the Account page.
 
 Existing data is migrated automatically: each existing user gets a username (from their email, changeable on the Account page) and a Personal workspace, and their earlier uploads move into it.
+
+## Security
+
+- **Sign-in protection:** after 3 sign-in or sign-up attempts within 10 seconds from one address, the next ones are refused for a moment ("Too many attempts"). The counts are kept in the database, because Vercel runs many copies of the app that don't share memory.
+- **Private by default:** every page and API route except sign-in and sign-up needs a session, and every file request checks workspace membership. `robots.txt` asks search engines to skip the private pages.
+- **Browser protections:** pages can't be shown in another site's frame, file types are never guessed, private links aren't sent to other sites as the referrer, and HTTPS is enforced.
+- **Database:** row level security is on for every table, so Supabase's public Data API can't read anything. Only this app, connecting as the tables' owner, can.
 
 ## Uploads and downloads
 
@@ -105,7 +113,7 @@ Switching databases starts empty: accounts and file records in `.data/` aren't c
 Vercel can't keep a database file between requests, so in production the app uses a hosted Postgres (Supabase or Neon, see above) instead of the local database:
 
 1. Push this repository to GitHub and import it at [vercel.com/new](https://vercel.com/new).
-2. Under **Settings → Environment Variables**, add `DATABASE_URL` (your Supabase transaction pooler string, or Neon's), `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+2. Under **Settings → Environment Variables**, add `DATABASE_URL` (your Supabase transaction pooler string, or Neon's), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`). Optionally set `MAX_UPLOAD_MB` (1–2048, default 200).
 3. Deploy. Every build creates or updates the database tables first (`vercel.json` runs `npm run db:migrate`). If `DATABASE_URL` is missing, the build stops and tells you so.
 
 Keep **Fluid compute** turned on (it is the default for new projects), because the download route asks for 300 seconds. Sign-in works on your production URL and on preview deployments without any extra setting. If you add your own domain, also set `BETTER_AUTH_URL` to it.
@@ -127,7 +135,7 @@ Keep **Fluid compute** turned on (it is the default for new projects), because t
 There are two tests, one for each direction:
 
 - **`tests/upload.test.ts`** uploads a 2.5 MB file in three pieces through the real API routes. Telegram answers one piece with a rate limit (429), and the retry succeeds. The test checks that Telegram received exactly the original bytes, in order, and that the database recorded every piece.
-- **`tests/download.test.ts`** streams a stored video back and checks that the bytes match. It also checks that a Range request crossing a piece boundary returns exactly those bytes, and that a signed-out request gets 401.
+- **`tests/download.test.ts`** streams a stored video back to a workspace member and checks that the bytes match. It also checks that a Range request crossing a piece boundary returns exactly those bytes, that someone outside the workspace gets 404 and a signed-out request gets 401. Then it deletes the file: another member gets 403, the uploader succeeds, and the stored pieces are removed from Telegram.
 
 Only the outside world is faked:
 
@@ -158,8 +166,9 @@ Only the outside world is faked:
 - Email verification and password reset.
 - Sign-in with Google or GitHub.
 - Playing videos in the browser. The download route already supports Range requests.
-- Thumbnails and search.
-- Editing and deleting videos, and moderation.
+- Search.
+- Editing a file's title and description, and moderation.
+- Deleting a whole workspace.
 - Resuming an upload after a page reload.
 - A pool of several bots, for faster uploads.
 - Cleaning up abandoned uploads.
@@ -188,4 +197,3 @@ scripts/                        db:migrate and telegram:check
 tests/                          the two tests and their fakes
 docs/PROMPT.md                  the build prompt this project was made from
 ```
-# video-upload

@@ -15,6 +15,7 @@ const API_ORIGIN = "https://api.telegram.org";
 export function createFakeTelegram(token: string) {
   const files = new Map<string, Uint8Array>();
   const sentDocuments: SentDocument[] = [];
+  const deletedMessages: { chatId: string; messageId: number }[] = [];
   let counter = 0;
   let rateLimitNextSend: number | null = null;
 
@@ -77,6 +78,12 @@ export function createFakeTelegram(token: string) {
         if (!files.has(fileId)) return fail(400, "Bad Request: invalid file_id");
         return Response.json({ ok: true, result: { file_id: fileId, file_path: `documents/${fileId}` } });
       }
+      case "deleteMessages": {
+        const { chat_id: chatId, message_ids: ids } = (await request.json()) as { chat_id: string; message_ids: number[] };
+        if (ids.length < 1 || ids.length > 100) return fail(400, "Bad Request: message_ids must have 1-100 items");
+        for (const messageId of ids) deletedMessages.push({ chatId: String(chatId), messageId });
+        return Response.json({ ok: true, result: true });
+      }
       default:
         return fail(404, `Not Found: method ${api[2]} isn't faked`);
     }
@@ -85,6 +92,7 @@ export function createFakeTelegram(token: string) {
   return {
     fetch: fakeFetch,
     sentDocuments,
+    deletedMessages,
     /** Put bytes in storage directly (for seeding) and get their file_id. */
     storeFile,
     /** Make the next sendDocument fail with 429 and this retry_after. */
