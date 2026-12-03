@@ -3,7 +3,7 @@
 import { AlertCircle, Check, CheckCircle2, Circle, Folder, Files, Loader2, RefreshCw, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { FileIcon } from "@/components/file-icon";
 import { TransferProgress } from "@/components/transfer/transfer-progress";
 import { useTransferProgress } from "@/components/transfer/use-transfer-progress";
@@ -33,6 +33,9 @@ type Phase = "review" | "uploading" | "finished";
 const IDS_PER_FILE = 100_000;
 /** After this many files fail in a row, stop (the connection is probably down). */
 const MAX_FAILURES_IN_A_ROW = 3;
+
+/** Rows shown in a file list; bigger batches show the ones that matter (see FileList). */
+const MAX_ROWS = 200;
 
 const plural = (n: number, word: string) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
 const KIND_WORDS: Record<FileKind, string> = {
@@ -373,34 +376,53 @@ export function BatchUpload({
   );
 }
 
-/** Every file with its size; with `summary`, also counts on top and each file's status. */
-function FileList({ items, summary = false }: { items: Item[]; summary?: boolean }) {
-  const counts = {
-    done: items.filter((item) => item.status === "done").length,
-    failed: items.filter((item) => item.status === "failed").length,
-    waiting: items.filter((item) => item.status === "waiting" || item.status === "uploading").length,
-  };
+/**
+ * Every file with its size; with `summary`, also counts on top and each file's status.
+ * Memoised, so it doesn't re-render on every progress tick. Lists longer than
+ * MAX_ROWS show the first ones (or, while uploading, failed files, the current
+ * one and the next ones) plus a count of the rest.
+ */
+const FileList = memo(function FileList({ items, summary = false }: { items: Item[]; summary?: boolean }) {
+  const counts = { done: 0, failed: 0, waiting: 0 };
+  for (const item of items) {
+    if (item.status === "done") counts.done += 1;
+    else if (item.status === "failed") counts.failed += 1;
+    else counts.waiting += 1;
+  }
+  let rows = items;
+  if (items.length > MAX_ROWS) {
+    rows = summary
+      ? [
+          ...items.filter((item) => item.status === "failed"),
+          ...items.filter((item) => item.status === "uploading"),
+          ...items.filter((item) => item.status === "waiting"),
+          ...items.filter((item) => item.status === "done").reverse(),
+        ].slice(0, MAX_ROWS)
+      : items.slice(0, MAX_ROWS);
+  }
+  const hidden = items.length - rows.length;
+
   return (
     <div className={cn(summary && "overflow-hidden rounded-3xl border bg-card shadow-xs")}>
       {summary ? (
         <p className="flex flex-wrap gap-x-3 gap-y-1 border-b px-4 py-3 text-sm text-muted-foreground" aria-live="polite">
           <span>
-            <span className="font-medium text-foreground tabular-nums">{counts.done}</span> uploaded
+            <span className="font-medium text-foreground tabular-nums">{counts.done.toLocaleString("en")}</span> uploaded
           </span>
           {counts.failed > 0 ? (
             <span className="text-destructive">
-              <span className="font-medium tabular-nums">{counts.failed}</span> didn&apos;t upload
+              <span className="font-medium tabular-nums">{counts.failed.toLocaleString("en")}</span> didn&apos;t upload
             </span>
           ) : null}
           {counts.waiting > 0 ? (
             <span>
-              <span className="font-medium text-foreground tabular-nums">{counts.waiting}</span> to go
+              <span className="font-medium text-foreground tabular-nums">{counts.waiting.toLocaleString("en")}</span> to go
             </span>
           ) : null}
         </p>
       ) : null}
       <ul className="max-h-80 divide-y overflow-y-auto">
-        {items.map((item) => (
+        {rows.map((item) => (
           <li key={item.id} className="flex items-center gap-3 px-4 py-2.5">
             <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-white", KIND_STYLE[item.kind].solid)}>
               <FileIcon kind={item.kind} className="size-4" />
@@ -418,10 +440,15 @@ function FileList({ items, summary = false }: { items: Item[]; summary?: boolean
             {summary ? <StatusIcon status={item.status} /> : null}
           </li>
         ))}
+        {hidden > 0 ? (
+          <li className="px-4 py-2.5 text-center text-sm text-muted-foreground">
+            and {plural(hidden, "more file")}
+          </li>
+        ) : null}
       </ul>
     </div>
   );
-}
+});
 
 function StatusIcon({ status }: { status: Status }) {
   switch (status) {

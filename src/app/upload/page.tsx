@@ -31,7 +31,7 @@ async function UploadGate({ searchParams }: { searchParams: PageProps<"/upload">
   const [{ w }, workspaces] = await Promise.all([searchParams, listMyWorkspaces(user.id)]);
   const requested = typeof w === "string" ? w : undefined;
   const defaultWorkspace = workspaces.find((workspace) => workspace.id === requested) ?? workspaces[0];
-  const { maxUploadBytes, maxUploadMb } = getUploadLimits();
+  const { maxUploadBytes, maxUploadMb, maxFilesAtOnce } = getUploadLimits();
   return (
     <UploadForm
       workspaces={workspaces.map(({ id, name, isPersonal, memberCount, hasPublicLink }) => ({ id, name, isPersonal, memberCount, hasPublicLink }))}
@@ -39,6 +39,7 @@ async function UploadGate({ searchParams }: { searchParams: PageProps<"/upload">
       preselected={Boolean(requested && workspaces.some((workspace) => workspace.id === requested))}
       maxUploadBytes={maxUploadBytes}
       maxUploadMb={maxUploadMb}
+      maxFilesAtOnce={maxFilesAtOnce}
     />
   );
 }

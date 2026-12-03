@@ -66,6 +66,8 @@ const uploadSchema = z.object({
   // 4 MiB keeps each request under Vercel's 4.5 MB body limit. Telegram's
   // 20 MB getFile cap means a chunk can never exceed 19.
   UPLOAD_CHUNK_MB: wholeNumber(1, 19, 4),
+  // Most files in one upload (several files or a folder). 0 = no limit.
+  MAX_FILES_AT_ONCE: wholeNumber(0, 1_000_000, 0),
 });
 
 function createReader<Schema extends z.ZodType>(purpose: string, schema: Schema) {
@@ -108,8 +110,9 @@ export function getAuthSecret(): string {
 }
 
 export function getUploadLimits() {
-  const { MAX_UPLOAD_MB, UPLOAD_CHUNK_MB } = getUploadEnv();
+  const { MAX_UPLOAD_MB, UPLOAD_CHUNK_MB, MAX_FILES_AT_ONCE } = getUploadEnv();
   return {
+    maxFilesAtOnce: MAX_FILES_AT_ONCE === 0 ? null : MAX_FILES_AT_ONCE,
     maxUploadMb: MAX_UPLOAD_MB,
     maxUploadBytes: MAX_UPLOAD_MB * MiB,
     chunkSize: UPLOAD_CHUNK_MB * MiB,

@@ -58,7 +58,7 @@ Files move in several parts at once: 3 parts in parallel when uploading, 4 when 
 
 Pick several files, press **Upload a folder**, or drag a folder onto the upload area (folders inside it are included). The screen lists every file, with its folder path, and says which ones won't be uploaded (empty, or over `MAX_UPLOAD_MB`). Hidden and system files (`.DS_Store`, `.git/…`, `Thumbs.db`, `__MACOSX`) are left out. A folder can go into an existing workspace, or into a **new workspace named after the folder**, which you can then share like any other.
 
-Files upload one after another, with one overall percentage and a status for each file. Each file's title comes from its name, and its description says which folder it came from. If a file fails, the others still upload, and **Retry** sends the failed ones again from where they stopped. **Cancel** stops after the current file, and **Continue** picks up from there. Up to 500 files at once.
+Files upload one after another, with one overall percentage and a status for each file. Each file's title comes from its name, and its description says which folder it came from. If a file fails, the others still upload, and **Retry** sends the failed ones again from where they stopped. **Cancel** stops after the current file, and **Continue** picks up from there. There's no limit on how many files go at once; set `MAX_FILES_AT_ONCE` if you want one (0, the default, means no limit).
 
 A Telegram bot can post about 20 messages a minute to a group, so a folder of many small files takes a while: roughly 3 seconds per file (and per 4 MB of a large one). The page pauses on its own when Telegram asks it to wait.
 
@@ -123,7 +123,7 @@ Switching databases starts empty: accounts and file records in `.data/` aren't c
 Vercel can't keep a database file between requests, so in production the app uses a hosted Postgres (Supabase or Neon, see above) instead of the local database:
 
 1. Push this repository to GitHub and import it at [vercel.com/new](https://vercel.com/new).
-2. Under **Settings → Environment Variables**, add `DATABASE_URL` (your Supabase transaction pooler string, or Neon's), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`). Optionally set `MAX_UPLOAD_MB` (1–2048, default 200).
+2. Under **Settings → Environment Variables**, add `DATABASE_URL` (your Supabase transaction pooler string, or Neon's), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`). Optionally set `MAX_UPLOAD_MB` (1–2048, default 200) and `MAX_FILES_AT_ONCE` (0 = no limit, the default).
 3. Deploy. Every build creates or updates the database tables first (`vercel.json` runs `npm run db:migrate`). If `DATABASE_URL` is missing, the build stops and tells you so.
 
 Keep **Fluid compute** turned on (it is the default for new projects), because the download route asks for 300 seconds. Sign-in works on your production URL and on preview deployments without any extra setting. If you add your own domain, also set `BETTER_AUTH_URL` to it.

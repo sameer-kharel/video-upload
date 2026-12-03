@@ -19,7 +19,7 @@ import { audience, NEW_WORKSPACE, WorkspacePicker, type UploadWorkspace } from "
 import { fileKind, FILE_TYPES_LABEL, formatLabel, titleFromFileName, validateFile } from "@/lib/file-types";
 import { formatBytes } from "@/lib/format";
 import { formatDuration, KIND_STYLE } from "@/lib/palette";
-import { fromDrop, fromFileList, MAX_FILES_AT_ONCE, sortPicked, type Picked, type PickedFile, type SkippedFile } from "@/lib/pick-files";
+import { fromDrop, fromFileList, sortPicked, type Picked, type PickedFile, type SkippedFile } from "@/lib/pick-files";
 import { makePreview, type FilePreview } from "@/lib/thumbnail";
 import { sleep, TransferTracker } from "@/lib/transfer";
 import {
@@ -40,6 +40,7 @@ export function UploadForm({
   preselected,
   maxUploadBytes,
   maxUploadMb,
+  maxFilesAtOnce,
 }: {
   workspaces: UploadWorkspace[];
   defaultWorkspaceId: string;
@@ -47,11 +48,14 @@ export function UploadForm({
   preselected: boolean;
   maxUploadBytes: number;
   maxUploadMb: number;
+  /** Most files in one upload, or null for no limit (MAX_FILES_AT_ONCE). */
+  maxFilesAtOnce: number | null;
 }) {
   const router = useRouter();
   const inputId = useId();
   const folderInputRef = useRef<HTMLInputElement>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
+  const [reading, setReading] = useState(false);
   const [workspaceId, setWorkspaceId] = useState(defaultWorkspaceId);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -118,9 +122,9 @@ export function UploadForm({
       return;
     }
     const { ready, skipped } = sortPicked(picked, maxUploadBytes);
-    if (ready.length > MAX_FILES_AT_ONCE) {
+    if (maxFilesAtOnce !== null && ready.length > maxFilesAtOnce) {
       setFileError(
-        `That's ${ready.length.toLocaleString("en")} files. Upload at most ${MAX_FILES_AT_ONCE} at once: pick a smaller folder, or a few at a time.`,
+        `That's ${ready.length.toLocaleString("en")} files. Upload at most ${maxFilesAtOnce.toLocaleString("en")} at once: pick a smaller folder, or a few at a time.`,
       );
       return;
     }
@@ -214,7 +218,12 @@ export function UploadForm({
   function onDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
-    void fromDrop(event.dataTransfer).then(choosePicked, () => setFileError("Couldn't read what was dropped. Try choosing it instead."));
+    // A big folder takes a moment to read, so say so.
+    setReading(true);
+    setFileError(null);
+    void fromDrop(event.dataTransfer)
+      .then(choosePicked, () => setFileError("Couldn't read what was dropped. Try choosing it instead."))
+      .finally(() => setReading(false));
   }
 
   /* ---------- Many files or a folder ---------- */
@@ -394,7 +403,7 @@ export function UploadForm({
               <UploadCloud className="size-8" aria-hidden />
             </span>
             <span className="text-lg font-semibold">
-              {dragging ? "Drop it here" : "Drop files or a folder here"}
+              {reading ? "Reading the folder…" : dragging ? "Drop it here" : "Drop files or a folder here"}
               <span className="block text-base font-normal text-muted-foreground">
                 or <span className="font-medium text-primary underline underline-offset-4">browse your device</span>
               </span>

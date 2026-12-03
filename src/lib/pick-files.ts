@@ -16,9 +16,6 @@ export type Picked = {
 
 export type SkippedFile = { path: string; reason: string };
 
-/** At most this many files in one go, so a wrong folder (a whole drive) can't flood the workspace. */
-export const MAX_FILES_AT_ONCE = 500;
-
 // System and hidden files nobody means to share: .DS_Store, .git/…, Thumbs.db, __MACOSX/…
 const IGNORED = /(^|\/)(\.[^/]*|__MACOSX|Thumbs\.db|desktop\.ini)(\/|$)/i;
 
@@ -44,7 +41,6 @@ export async function fromDrop(data: DataTransfer): Promise<Picked> {
   const singleFolder = entries.length === 1 && entries[0].isDirectory ? entries[0] : null;
   const files: PickedFile[] = [];
   const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
-    if (files.length > MAX_FILES_AT_ONCE * 2) return; // far too many; stop reading
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
       files.push({ file, path: prefix + entry.name });
