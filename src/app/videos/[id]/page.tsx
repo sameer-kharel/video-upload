@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Download, HardDrive, Lock, Tag, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, Download, Globe, HardDrive, Lock, Tag, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -72,6 +72,15 @@ async function VideoDetail({ params }: { params: PageProps<"/videos/[id]">["para
             {video.workspaceIsPersonal ? <Lock className="size-3" aria-hidden /> : <Users className="size-3" aria-hidden />}
             {video.workspaceIsPersonal ? "Only you can see this" : `Shared in ${video.workspaceName}`}
           </span>
+          {kind === "image" && video.workspaceHasPublicLink ? (
+            <span
+              className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+              title={`Anyone with ${video.workspaceName}'s public link can see this photo`}
+            >
+              <Globe className="size-3" aria-hidden />
+              Public link
+            </span>
+          ) : null}
           <h1 className="mt-3 text-2xl font-semibold tracking-tight text-balance break-words sm:text-3xl">{video.title}</h1>
 
           <div className="mt-3 flex items-center gap-2.5 text-sm">

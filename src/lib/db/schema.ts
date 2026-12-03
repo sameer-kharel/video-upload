@@ -32,6 +32,11 @@ export const workspaces = pgTable(
     isPersonal: boolean("is_personal").notNull().default(false),
     /** Secret part of the invite link (/join/<code>). Resetting it disables old links. */
     inviteCode: text("invite_code").notNull().unique(),
+    /**
+     * Secret part of the public photo link (/s/<code>): anyone with it can see the
+     * workspace's photos without an account. Null means the link is off.
+     */
+    publicLinkCode: text("public_link_code").unique(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

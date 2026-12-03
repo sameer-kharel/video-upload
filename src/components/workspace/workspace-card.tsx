@@ -1,4 +1,4 @@
-import { ArrowUpRight, Lock } from "lucide-react";
+import { ArrowUpRight, Globe, Lock } from "lucide-react";
 import Link from "next/link";
 import { AvatarStack } from "@/components/avatar";
 import { formatBytes, pluralize } from "@/lib/format";
@@ -52,6 +52,9 @@ export function WorkspaceCard({ workspace }: { workspace: WorkspaceSummary }) {
             <span className="rounded-full bg-muted px-2 py-0.5 text-[0.7rem] font-medium text-muted-foreground">Private</span>
           ) : workspace.role === "owner" ? (
             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.7rem] font-medium text-primary">Owner</span>
+          ) : null}
+          {workspace.hasPublicLink ? (
+            <Globe className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-label="Photos shared with a public link" />
           ) : null}
         </p>
         <p className="mt-0.5 truncate text-sm text-muted-foreground">

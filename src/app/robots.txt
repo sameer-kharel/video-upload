@@ -4,5 +4,6 @@ Disallow: /api/
 Disallow: /w/
 Disallow: /videos/
 Disallow: /join/
+Disallow: /s/
 Disallow: /upload
 Disallow: /account

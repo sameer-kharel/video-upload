@@ -6,10 +6,12 @@ import { Suspense } from "react";
 import { VideoGridSkeleton } from "@/components/skeletons";
 import { buttonVariants } from "@/components/ui/button";
 import { VideoCard } from "@/components/video-card";
+import { ShareDialog } from "@/components/workspace/share-dialog";
 import { WorkspaceHeader } from "@/components/workspace/workspace-header";
+import { getRequestOrigin } from "@/lib/origin";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { listWorkspaceFiles, type FileFilter } from "@/lib/videos";
+import { countPhotos, listWorkspaceFiles, type FileFilter } from "@/lib/videos";
 import { getMembership, listMembers } from "@/lib/workspaces";
 
 export const metadata: Metadata = { title: "Workspace" };
@@ -46,7 +48,12 @@ async function WorkspaceView({
   const { page: rawPage, type: rawType } = await searchParams;
   const page = Math.max(1, Math.min(10_000, Number.parseInt(String(rawPage ?? "1"), 10) || 1));
   const filter = FILTERS.find((f) => f.value === rawType)?.value ?? "all";
-  const [{ items, hasMore }, members] = await Promise.all([listWorkspaceFiles(id, page, filter), listMembers(id)]);
+  const [{ items, hasMore }, members, photoCount, origin] = await Promise.all([
+    listWorkspaceFiles(id, page, filter),
+    listMembers(id),
+    countPhotos(id),
+    getRequestOrigin(),
+  ]);
 
   const hrefFor = (next: { page?: number; type?: FileFilter }) => {
     const query = new URLSearchParams();
@@ -66,8 +73,18 @@ async function WorkspaceView({
         role={workspace.role}
         memberNames={members.map((m) => m.name)}
         memberCount={members.length}
+        publicLink={Boolean(workspace.publicLinkCode)}
         actions={
           <>
+            <ShareDialog
+              workspace={{ id, name: workspace.name, isPersonal: workspace.isPersonal }}
+              isOwner={workspace.role === "owner"}
+              memberCount={members.length}
+              photoCount={photoCount}
+              publicCode={workspace.publicLinkCode}
+              origin={origin}
+              className="flex-1 sm:flex-none"
+            />
             {!workspace.isPersonal ? (
               <Link href={`/w/${id}/members`} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-10 flex-1 rounded-full px-4 sm:flex-none")}>
                 <UserPlus aria-hidden />

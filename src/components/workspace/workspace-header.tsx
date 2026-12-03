@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Globe } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AvatarStack } from "@/components/avatar";
@@ -15,6 +15,7 @@ export function WorkspaceHeader({
   memberNames,
   memberCount,
   actions,
+  publicLink = false,
   back = { href: "/", label: "Home" },
 }: {
   id: string;
@@ -24,6 +25,8 @@ export function WorkspaceHeader({
   memberNames: string[];
   memberCount: number;
   actions?: ReactNode;
+  /** Anyone with the workspace's public link can see its photos. */
+  publicLink?: boolean;
   back?: { href: string; label: string };
 }) {
   return (
@@ -66,6 +69,15 @@ export function WorkspaceHeader({
                 >
                   {isPersonal ? "Private" : role === "owner" ? "Owner" : "Member"}
                 </span>
+                {publicLink ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                    title="Anyone with the public link can see the photos here"
+                  >
+                    <Globe className="size-3" aria-hidden />
+                    Public photos
+                  </span>
+                ) : null}
               </div>
               <div className="mt-1.5 flex items-center gap-2 text-sm text-muted-foreground">
                 {isPersonal ? (

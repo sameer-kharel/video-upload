@@ -10,7 +10,7 @@ import { HttpError, isUuid } from "@/lib/errors";
 import type { ByteRange } from "@/lib/range";
 import { createTelegramClient, type TelegramClient } from "@/lib/telegram";
 import { resolveMimeType } from "@/lib/file-types";
-import { requireWorkspace } from "@/lib/workspaces";
+import { requireWorkspace, SHARE_CODE_PATTERN } from "@/lib/workspaces";
 
 let telegram: TelegramClient | undefined;
 
@@ -273,6 +273,15 @@ export async function listWorkspaceFiles(
   return { items: rows.slice(0, VIDEOS_PER_PAGE), hasMore: rows.length > VIDEOS_PER_PAGE };
 }
 
+/** Number of ready photos in a workspace (what a public link would show). */
+export async function countPhotos(workspaceId: string): Promise<number> {
+  const [row] = await getDb()
+    .select({ n: sql<number>`count(*)::int` })
+    .from(videos)
+    .where(and(eq(videos.workspaceId, workspaceId), eq(videos.status, "ready"), like(videos.mimeType, "image/%")));
+  return row?.n ?? 0;
+}
+
 /** The newest files across every workspace the user belongs to. */
 export async function listRecentFiles(userId: string, limit = 6): Promise<VideoListItem[]> {
   return getDb()
@@ -309,6 +318,7 @@ export async function getVideoDetail(videoId: string, userId: string) {
       workspaceName: workspaces.name,
       workspaceIsPersonal: workspaces.isPersonal,
       workspaceOwnerId: workspaces.ownerId,
+      workspaceHasPublicLink: sql<boolean>`(${workspaces.publicLinkCode} is not null)`,
       hasThumbnail: sql<boolean>`(${videos.thumbnail} is not null)`,
       durationSeconds: videos.durationSeconds,
     })
@@ -404,9 +414,12 @@ export async function getDownloadableVideo(videoId: string, userId: string) {
     .limit(1);
   // Not a member looks exactly like "doesn't exist": no hint that the file is there.
   if (!found) throw new HttpError(404, "File not found.");
-  const video = found.video;
+  return { video: found.video, chunks: await loadChunks(found.video) };
+}
 
-  const chunks: ChunkRef[] = await db
+/** Where each piece of a ready file is stored, in order. */
+async function loadChunks(video: Video): Promise<ChunkRef[]> {
+  const chunks: ChunkRef[] = await getDb()
     .select({
       index: videoChunks.chunkIndex,
       sizeBytes: videoChunks.sizeBytes,
@@ -414,15 +427,102 @@ export async function getDownloadableVideo(videoId: string, userId: string) {
       fileId: videoChunks.tgFileId,
     })
     .from(videoChunks)
-    .where(eq(videoChunks.videoId, videoId))
+    .where(eq(videoChunks.videoId, video.id))
     .orderBy(asc(videoChunks.chunkIndex));
 
   if (chunks.length !== video.totalChunks) {
-    throw new Error(
-      `Video ${videoId} is marked ready but has ${chunks.length}/${video.totalChunks} chunks`,
-    );
+    throw new Error(`Video ${video.id} is marked ready but has ${chunks.length}/${video.totalChunks} chunks`);
   }
-  return { video, chunks };
+  return chunks;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public photo link (/s/<code>)                                      */
+/* ------------------------------------------------------------------ */
+// Anyone with a workspace's public link sees its photos, and nothing else:
+// no videos, audio or documents, no descriptions, no uploader names.
+
+/** Photo formats every browser can show. Others (HEIC, TIFF, SVG…) can only be downloaded. */
+export const VIEWABLE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"]);
+
+/** The public page lists at most this many photos (newest first). */
+export const MAX_SHARED_PHOTOS = 500;
+
+export type SharedPhoto = {
+  id: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: Date;
+  hasThumbnail: boolean;
+  /** Whether the browser can show the original (otherwise: thumbnail and download only). */
+  viewable: boolean;
+};
+
+const isPhoto = like(videos.mimeType, "image/%");
+
+/** Conditions that make a workspace reachable with this code: the link is on, and it isn't a Personal workspace. */
+const sharedWith = (code: string) => and(eq(workspaces.publicLinkCode, code), eq(workspaces.isPersonal, false));
+
+/** What the public page shows, or null if the link is off, replaced or never existed. */
+export async function getSharedGallery(code: string) {
+  if (!SHARE_CODE_PATTERN.test(code)) return null;
+  const db = getDb();
+  const [workspace] = await db
+    .select({ id: workspaces.id, name: workspaces.name, ownerName: user.name })
+    .from(workspaces)
+    .innerJoin(user, eq(user.id, workspaces.ownerId))
+    .where(sharedWith(code))
+    .limit(1);
+  if (!workspace) return null;
+
+  const rows = await db
+    .select({
+      id: videos.id,
+      title: videos.title,
+      fileName: videos.fileName,
+      mimeType: videos.mimeType,
+      sizeBytes: videos.sizeBytes,
+      createdAt: videos.createdAt,
+      hasThumbnail: sql<boolean>`(${videos.thumbnail} is not null)`,
+    })
+    .from(videos)
+    .where(and(eq(videos.workspaceId, workspace.id), eq(videos.status, "ready"), isPhoto))
+    .orderBy(desc(videos.createdAt))
+    .limit(MAX_SHARED_PHOTOS + 1);
+
+  const photos: SharedPhoto[] = rows.slice(0, MAX_SHARED_PHOTOS).map((row) => ({
+    ...row,
+    hasThumbnail: Boolean(row.hasThumbnail),
+    viewable: VIEWABLE_IMAGE_TYPES.has(row.mimeType),
+  }));
+  return { workspace, photos, truncated: rows.length > MAX_SHARED_PHOTOS };
+}
+
+/** A photo and its pieces, if it's in the workspace this public link shares (else 404). */
+export async function getSharedPhoto(code: string, photoId: string) {
+  if (!SHARE_CODE_PATTERN.test(code) || !isUuid(photoId)) throw new HttpError(404, "Photo not found.");
+  const [found] = await getDb()
+    .select({ video: videos })
+    .from(videos)
+    .innerJoin(workspaces, eq(workspaces.id, videos.workspaceId))
+    .where(and(eq(videos.id, photoId), eq(videos.status, "ready"), isPhoto, sharedWith(code)))
+    .limit(1);
+  if (!found) throw new HttpError(404, "Photo not found.");
+  return { video: found.video, chunks: await loadChunks(found.video) };
+}
+
+/** A shared photo's preview image (data URL), or null. */
+export async function getSharedThumbnail(code: string, photoId: string): Promise<string | null> {
+  if (!SHARE_CODE_PATTERN.test(code) || !isUuid(photoId)) return null;
+  const [row] = await getDb()
+    .select({ thumbnail: videos.thumbnail })
+    .from(videos)
+    .innerJoin(workspaces, eq(workspaces.id, videos.workspaceId))
+    .where(and(eq(videos.id, photoId), eq(videos.status, "ready"), isPhoto, sharedWith(code)))
+    .limit(1);
+  return row?.thumbnail ?? null;
 }
 
 export async function recordDownload(videoId: string) {

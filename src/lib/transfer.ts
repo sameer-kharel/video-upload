@@ -49,6 +49,11 @@ export class TransferTracker {
     this.parts.delete(id);
   }
 
+  /** Counts bytes that won't be sent after all (a file that failed), so the bar shows what's left. */
+  skip(bytes: number) {
+    this.done = Math.min(this.total, this.done + bytes);
+  }
+
   /** Bytes known to be done. */
   get confirmed() {
     return this.done;

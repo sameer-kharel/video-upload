@@ -3,8 +3,11 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { DELETE as deleteVideo } from "@/app/api/videos/[id]/route";
 import { GET as downloadVideo } from "@/app/api/videos/[id]/download/route";
+import { GET as getSharedPhoto } from "@/app/api/s/[code]/photos/[id]/route";
+import { DELETE as turnLinkOff, POST as turnLinkOn } from "@/app/api/workspaces/[id]/public-link/route";
 import { videoChunks, videos } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
+import { getSharedGallery } from "@/lib/videos";
 import { addMember, createWorkspace } from "@/lib/workspaces";
 import { MiB, TEST_BOT_TOKEN, TEST_CHAT_ID } from "./helpers/constants";
 import { createTestDb, insertUser } from "./helpers/db";
@@ -39,7 +42,7 @@ afterAll(async () => {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it("streams the original file back to workspace members only, and lets its uploader delete it", async () => {
+it("streams files to workspace members only, shares photos by public link, and lets the uploader delete", async () => {
   // Seed a ready video directly: its chunks in "Telegram", its rows in the database.
   // The uploader shares a workspace with one friend; a third user is not in it.
   const uploader = await insertUser(testDb.db, "Uploader");
@@ -117,6 +120,88 @@ it("streams the original file back to workspace members only, and lets its uploa
   vi.mocked(getSessionUser).mockResolvedValue(null);
   const anonymous = await download();
   expect(anonymous.status).toBe(401);
+
+  // Public photo link: the owner turns it on, and then anyone with it (no account)
+  // sees the workspace's photos, and only its photos.
+  const photoBytes = new Uint8Array(randomBytes(300 * 1024));
+  const [photo] = await testDb.db
+    .insert(videos)
+    .values({
+      userId: friend.id,
+      workspaceId,
+      title: "Beach",
+      fileName: "beach.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: photoBytes.byteLength,
+      chunkSize,
+      totalChunks: 1,
+      status: "ready",
+      thumbnail: "data:image/webp;base64,UklGRg==",
+      completedAt: new Date(),
+    })
+    .returning();
+  const photoFileId = telegram.storeFile(photoBytes);
+  await testDb.db.insert(videoChunks).values({
+    videoId: photo.id,
+    chunkIndex: 0,
+    sizeBytes: photoBytes.byteLength,
+    sha256: sha256(photoBytes),
+    tgChatId: TEST_CHAT_ID,
+    tgMessageId: 100,
+    tgFileId: photoFileId,
+    tgFileUniqueId: `unique-${photoFileId}`,
+  });
+
+  const linkRequest = (method: "POST" | "DELETE", body?: unknown) =>
+    (method === "POST" ? turnLinkOn : turnLinkOff)(
+      new Request(`http://localhost/api/workspaces/${workspaceId}/public-link`, {
+        method,
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      { params: Promise.resolve({ id: workspaceId }) },
+    );
+  const shared = (code: string, id: string, query = "") =>
+    getSharedPhoto(new Request(`http://localhost/api/s/${code}/photos/${id}${query}`), {
+      params: Promise.resolve({ code, id }),
+    });
+
+  vi.mocked(getSessionUser).mockResolvedValue(friend); // a member, not the owner
+  expect((await linkRequest("POST")).status).toBe(403);
+  vi.mocked(getSessionUser).mockResolvedValue(uploader); // the owner
+  const on = await linkRequest("POST");
+  expect(on.status).toBe(200);
+  const { code } = (await on.json()) as { code: string };
+  expect(code).toMatch(/^[A-Za-z0-9_-]{24}$/);
+
+  vi.mocked(getSessionUser).mockResolvedValue(null); // anyone with the link
+  const gallery = await getSharedGallery(code);
+  expect(gallery?.workspace.name).toBe("Friends");
+  expect(gallery?.photos.map((p) => p.id)).toEqual([photo.id]); // the video isn't listed
+  const viewed = await shared(code, photo.id);
+  expect(viewed.status).toBe(200);
+  expect(viewed.headers.get("content-type")).toBe("image/jpeg");
+  expect(viewed.headers.get("content-disposition")).toMatch(/^inline;/);
+  expect(viewed.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+  expect(viewed.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(sha256(new Uint8Array(await viewed.arrayBuffer()))).toBe(sha256(photoBytes));
+  const saved = await shared(code, photo.id, "?download=1");
+  expect(saved.headers.get("content-disposition")).toMatch(/^attachment;/);
+  await saved.arrayBuffer();
+  const [photoRow] = await testDb.db.select().from(videos).where(eq(videos.id, photo.id));
+  expect(photoRow.downloadCount).toBe(1);
+  expect((await shared(code, video.id)).status).toBe(404); // videos stay private
+  expect((await shared("wrong-code-0123456789", photo.id)).status).toBe(404);
+
+  // A new link replaces the old one; turning it off ends it.
+  vi.mocked(getSessionUser).mockResolvedValue(uploader);
+  const { code: newCode } = (await (await linkRequest("POST", { reset: true })).json()) as { code: string };
+  expect(newCode).not.toBe(code);
+  expect((await shared(code, photo.id)).status).toBe(404);
+  expect((await shared(newCode, photo.id)).status).toBe(200);
+  expect((await linkRequest("DELETE")).status).toBe(200);
+  expect((await shared(newCode, photo.id)).status).toBe(404);
+  expect(await getSharedGallery(newCode)).toBeNull();
+  vi.mocked(getSessionUser).mockResolvedValue(null);
 
   // Deleting: only the uploader (or the workspace owner) may; other members get 403.
   const remove = () =>

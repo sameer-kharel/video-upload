@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Check, Lock, RefreshCw, UploadCloud, Users } from "lucide-react";
+import { AlertCircle, Check, FolderUp, RefreshCw, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
@@ -13,50 +13,45 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BatchUpload } from "@/components/upload/batch-upload";
+import { Step } from "@/components/upload/step";
+import { audience, NEW_WORKSPACE, WorkspacePicker, type UploadWorkspace } from "@/components/upload/workspace-picker";
 import { fileKind, FILE_TYPES_LABEL, formatLabel, titleFromFileName, validateFile } from "@/lib/file-types";
 import { formatBytes } from "@/lib/format";
-import { formatDuration, gradientFor, KIND_STYLE } from "@/lib/palette";
+import { formatDuration, KIND_STYLE } from "@/lib/palette";
+import { fromDrop, fromFileList, MAX_FILES_AT_ONCE, sortPicked, type Picked, type PickedFile, type SkippedFile } from "@/lib/pick-files";
 import { makePreview, type FilePreview } from "@/lib/thumbnail";
-import { readError, readRetryAfter, runPool, sleep, TransferTracker } from "@/lib/transfer";
+import { sleep, TransferTracker } from "@/lib/transfer";
+import {
+  completeUploadSession,
+  createUploadSession,
+  sendRemainingParts,
+  storedBytes,
+  type UploadSession,
+} from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
 
-export type UploadWorkspace = { id: string; name: string; isPersonal: boolean; memberCount: number };
-
-type UploadSession = {
-  videoId: string;
-  chunkSize: number;
-  totalChunks: number;
-  workspaceId: string;
-  done: Set<number>;
-};
 type Stage = "editing" | "uploading" | "finishing" | "failed" | "done";
-
-/** Parts sent at the same time. More parallel parts = faster on slow, far-away links. */
-const PARALLEL_PARTS = 3;
-/** Attempts per part for network/server errors. Waiting out a busy server doesn't count. */
-const MAX_ATTEMPTS = 4;
-
-function audience(workspace: UploadWorkspace | undefined): string {
-  if (!workspace) return "";
-  if (workspace.isPersonal) return "Only you will see it.";
-  return workspace.memberCount === 1
-    ? `Only you are in ${workspace.name} so far. Invite people from its Members page.`
-    : `All ${workspace.memberCount} members of ${workspace.name} will see it.`;
-}
+type Batch = { files: PickedFile[]; skipped: SkippedFile[]; folderName: string | null };
 
 export function UploadForm({
   workspaces,
   defaultWorkspaceId,
+  preselected,
   maxUploadBytes,
   maxUploadMb,
 }: {
   workspaces: UploadWorkspace[];
   defaultWorkspaceId: string;
+  /** The workspace came from the link ("Upload here"), so a folder goes there too by default. */
+  preselected: boolean;
   maxUploadBytes: number;
   maxUploadMb: number;
 }) {
   const router = useRouter();
   const inputId = useId();
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const [batch, setBatch] = useState<Batch | null>(null);
   const [workspaceId, setWorkspaceId] = useState(defaultWorkspaceId);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -77,6 +72,11 @@ export function UploadForm({
   const busy = stage === "uploading" || stage === "finishing";
   const view = useTransferProgress(tracker, busy);
   const workspace = workspaces.find((w) => w.id === workspaceId);
+
+  // Folder picking: `webkitdirectory` isn't in React's attribute types, so set it directly.
+  useEffect(() => {
+    folderInputRef.current?.setAttribute("webkitdirectory", "");
+  }, [batch, file]);
 
   // Ask before closing the tab mid-upload.
   useEffect(() => {
@@ -110,6 +110,28 @@ export function UploadForm({
     }
   }
 
+  /** One loose file → the single-file screen. Several files or a folder → the many-files screen. */
+  function choosePicked(picked: Picked) {
+    if (picked.files.length === 0) return;
+    if (picked.files.length === 1 && !picked.folderName) {
+      chooseFile(picked.files[0].file);
+      return;
+    }
+    const { ready, skipped } = sortPicked(picked, maxUploadBytes);
+    if (ready.length > MAX_FILES_AT_ONCE) {
+      setFileError(
+        `That's ${ready.length.toLocaleString("en")} files. Upload at most ${MAX_FILES_AT_ONCE} at once: pick a smaller folder, or a few at a time.`,
+      );
+      return;
+    }
+    if (ready.length === 0 && skipped.length === 0) {
+      setFileError("That folder is empty.");
+      return;
+    }
+    setFileError(null);
+    setBatch({ files: ready, skipped, folderName: picked.folderName });
+  }
+
   function reset(keepFile: boolean) {
     sessionRef.current = null;
     setTracker(null);
@@ -128,58 +150,6 @@ export function UploadForm({
     }
   }
 
-  /** Sends one part, waiting out "server busy" answers and retrying network/server errors. */
-  async function sendPart(
-    session: UploadSession,
-    index: number,
-    body: Blob,
-    activeTracker: TransferTracker,
-    signal: AbortSignal,
-  ) {
-    let failures = 0;
-    for (;;) {
-      const wait = activeTracker.pausedUntil - performance.now();
-      if (wait > 0) await sleep(wait, signal);
-
-      activeTracker.begin(index, body.size);
-      let response: Response | null = null;
-      try {
-        response = await fetch(`/api/uploads/${session.videoId}/chunks/${index}`, {
-          method: "PUT",
-          headers: { "content-type": "application/octet-stream" },
-          body,
-          signal,
-        });
-      } catch (error) {
-        activeTracker.drop(index);
-        if (signal.aborted) throw error;
-      }
-
-      if (response?.ok) {
-        activeTracker.complete(index);
-        session.done.add(index);
-        return;
-      }
-      activeTracker.drop(index);
-
-      if (response?.status === 429) {
-        // The storage service asked us to slow down: every part waits, then carries on.
-        const seconds = await readRetryAfter(response);
-        activeTracker.pausedUntil = Math.max(activeTracker.pausedUntil, performance.now() + seconds * 1000);
-        continue;
-      }
-
-      const retryable = !response || response.status >= 500 || response.status === 408;
-      failures += 1;
-      if (!retryable || failures >= MAX_ATTEMPTS) {
-        throw new Error(
-          response ? await readError(response) : "Lost the connection. Check your internet, then press Retry.",
-        );
-      }
-      await sleep(800 * 2 ** failures, signal);
-    }
-  }
-
   async function runUpload(currentFile: File, currentTitle: string) {
     const controller = new AbortController();
     abortRef.current = controller;
@@ -195,51 +165,20 @@ export function UploadForm({
         const made = previewRef.current
           ? await Promise.race([previewRef.current, sleep(4000).then(() => null)])
           : null;
-        const response = await fetch("/api/uploads", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            title: currentTitle,
-            description: description.trim() || undefined,
-            fileName: currentFile.name,
-            mimeType: currentFile.type,
-            sizeBytes: currentFile.size,
-            workspaceId,
-            thumbnail: made?.thumbnail ?? undefined,
-            durationSeconds: made?.durationSeconds ?? undefined,
-          }),
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error(await readError(response));
-        const created = (await response.json()) as { videoId: string; chunkSize: number; totalChunks: number };
-        session = { ...created, workspaceId, done: new Set() };
+        session = await createUploadSession(
+          { file: currentFile, title: currentTitle, description: description.trim(), workspaceId, preview: made },
+          controller.signal,
+        );
         sessionRef.current = session;
       }
       const current = session;
 
-      const partSize = (index: number) => Math.min(current.chunkSize, currentFile.size - index * current.chunkSize);
-      const alreadyDone = [...current.done].reduce((sum, index) => sum + partSize(index), 0);
-      const activeTracker = new TransferTracker(currentFile.size, alreadyDone);
+      const activeTracker = new TransferTracker(currentFile.size, storedBytes(current, currentFile));
       setTracker(activeTracker);
-
-      const remaining = Array.from({ length: current.totalChunks }, (_, i) => i).filter((i) => !current.done.has(i));
-      await runPool(remaining, PARALLEL_PARTS, async (index) => {
-        const start = index * current.chunkSize;
-        try {
-          await sendPart(current, index, currentFile.slice(start, start + current.chunkSize), activeTracker, controller.signal);
-        } catch (error) {
-          // One part failed for good: stop the others right away (pieces already sent are kept).
-          if (!controller.signal.aborted) controller.abort("failed");
-          throw error;
-        }
-      });
+      await sendRemainingParts(current, currentFile, activeTracker, controller.signal);
 
       setStage("finishing");
-      const response = await fetch(`/api/uploads/${current.videoId}/complete`, {
-        method: "POST",
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error(await readError(response));
+      await completeUploadSession(current, controller.signal);
       await sleep(500, controller.signal); // let the full bar be seen before the success screen
       setDoneSession(current);
       setStage("done");
@@ -275,7 +214,21 @@ export function UploadForm({
   function onDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
-    chooseFile(event.dataTransfer.files[0]);
+    void fromDrop(event.dataTransfer).then(choosePicked, () => setFileError("Couldn't read what was dropped. Try choosing it instead."));
+  }
+
+  /* ---------- Many files or a folder ---------- */
+  if (batch) {
+    return (
+      <BatchUpload
+        files={batch.files}
+        skipped={batch.skipped}
+        folderName={batch.folderName}
+        workspaces={workspaces}
+        defaultDestination={!preselected && batch.folderName ? NEW_WORKSPACE : workspaceId}
+        onBack={() => setBatch(null)}
+      />
+    );
   }
 
   /* ---------- Done ---------- */
@@ -299,7 +252,7 @@ export function UploadForm({
         <h2 className="relative mt-7 text-2xl font-semibold tracking-tight">Uploaded</h2>
         <p className="relative mx-auto mt-1.5 max-w-sm text-pretty text-muted-foreground">
           “{title.trim()}” is in {workspace?.isPersonal ? "your Personal workspace" : workspace?.name}.{" "}
-          {audience(workspace)}
+          {audience(workspace, { total: 1, photos: fileKind(file?.name ?? "", file?.type) === "image" ? 1 : 0 })}
         </p>
         <div className="relative mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link href={`/videos/${doneSession.videoId}`} className={cn(buttonVariants({ size: "lg" }), "bg-brand h-11 rounded-full px-6 text-white hover:opacity-95")}>
@@ -379,7 +332,7 @@ export function UploadForm({
   const kind = file ? fileKind(file.name, file.type) : null;
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-8">
-      <Step number={1} title="Pick a file">
+      <Step number={1} title="Pick files or a folder">
         {file && kind ? (
           <div className="overflow-hidden rounded-3xl border bg-card shadow-xs">
             <div className={cn("relative grid aspect-[16/8] place-items-center bg-gradient-to-br", KIND_STYLE[kind].wash)}>
@@ -441,26 +394,54 @@ export function UploadForm({
               <UploadCloud className="size-8" aria-hidden />
             </span>
             <span className="text-lg font-semibold">
-              {dragging ? "Drop it here" : "Drop a file here"}
+              {dragging ? "Drop it here" : "Drop files or a folder here"}
               <span className="block text-base font-normal text-muted-foreground">
                 or <span className="font-medium text-primary underline underline-offset-4">browse your device</span>
               </span>
             </span>
             <span id={`${inputId}-help`} className="text-sm text-pretty text-muted-foreground">
-              {FILE_TYPES_LABEL} Up to {maxUploadMb} MB.
+              {FILE_TYPES_LABEL} Up to {maxUploadMb} MB each.
             </span>
             <input
               id={inputId}
               type="file"
               className="sr-only"
+              multiple
               aria-describedby={fileError ? `${inputId}-error` : `${inputId}-help`}
               onChange={(event) => {
-                chooseFile(event.target.files?.[0]);
+                if (event.target.files) choosePicked(fromFileList(event.target.files));
                 event.target.value = "";
               }}
             />
           </label>
         )}
+        {!file ? (
+          <div className="mt-3 flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="h-10 rounded-full px-5"
+              onClick={() => folderInputRef.current?.click()}
+            >
+              <FolderUp aria-hidden />
+              Upload a folder
+            </Button>
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              data-folder
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(event) => {
+                if (event.target.files) choosePicked(fromFileList(event.target.files));
+                event.target.value = "";
+              }}
+            />
+          </div>
+        ) : null}
         {fileError ? (
           <p id={`${inputId}-error`} role="alert" className="mt-2 text-sm text-destructive">
             {fileError}
@@ -469,57 +450,8 @@ export function UploadForm({
       </Step>
 
       <Step number={2} title="Who can see it">
-        <fieldset>
-          <legend className="sr-only">Share with</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {workspaces.map((w) => {
-              const selected = w.id === workspaceId;
-              return (
-                <label
-                  key={w.id}
-                  className={cn(
-                    "relative flex cursor-pointer items-center gap-3 rounded-2xl border bg-card p-3.5 transition-all has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50",
-                    selected ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary" : "hover:border-foreground/20",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="workspace"
-                    value={w.id}
-                    checked={selected}
-                    onChange={() => setWorkspaceId(w.id)}
-                    className="sr-only"
-                  />
-                  <span
-                    className={cn(
-                      "grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-semibold text-white",
-                      w.isPersonal ? "from-slate-700 to-slate-900 dark:from-slate-600 dark:to-slate-800" : gradientFor(w.id),
-                    )}
-                    aria-hidden
-                  >
-                    {w.isPersonal ? <Lock className="size-4" /> : <Users className="size-4" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{w.isPersonal ? "Personal" : w.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {w.isPersonal ? "Only you" : `${w.memberCount} ${w.memberCount === 1 ? "member" : "members"}`}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "grid size-5 shrink-0 place-items-center rounded-full border",
-                      selected ? "border-primary bg-primary text-primary-foreground" : "border-input",
-                    )}
-                  >
-                    {selected ? <Check className="size-3" /> : null}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-        <p className="mt-2.5 text-sm text-muted-foreground">{audience(workspace)}</p>
+        <WorkspacePicker workspaces={workspaces} value={workspaceId} onChange={setWorkspaceId} />
+        <p className="mt-2.5 text-sm text-pretty text-muted-foreground">{audience(workspace, { total: 1, photos: kind === "image" ? 1 : 0 })}</p>
       </Step>
 
       <Step number={3} title="Add details">
@@ -570,19 +502,5 @@ export function UploadForm({
         Upload
       </Button>
     </form>
-  );
-}
-
-function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 flex items-center gap-2.5 font-semibold">
-        <span className="grid size-7 place-items-center rounded-full bg-foreground text-xs font-semibold text-background tabular-nums">
-          {number}
-        </span>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }

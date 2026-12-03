@@ -84,8 +84,11 @@ export async function readBody(request: Request, maxBytes: number): Promise<Arra
   return body.buffer;
 }
 
-/** `attachment` header with an ASCII fallback and an RFC 5987 UTF-8 file name. */
-export function contentDisposition(fileName: string): string {
+/**
+ * Content-Disposition with an ASCII fallback and an RFC 5987 UTF-8 file name.
+ * "attachment" downloads the file; "inline" lets the browser show it (photos on the public page).
+ */
+export function contentDisposition(fileName: string, type: "attachment" | "inline" = "attachment"): string {
   const cleaned =
     Array.from(fileName)
       .map((char) => {
@@ -99,5 +102,5 @@ export function contentDisposition(fileName: string): string {
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }

@@ -64,6 +64,8 @@ export type WorkspaceSummary = {
   totalBytes: number;
   /** First few member names, for avatar stacks. */
   memberNames: string[];
+  /** Whether anyone with the public link can see this workspace's photos. */
+  hasPublicLink: boolean;
 };
 
 /** Every workspace the user belongs to: Personal first, then oldest to newest. */
@@ -76,6 +78,7 @@ export async function listMyWorkspaces(userId: string): Promise<WorkspaceSummary
       isPersonal: workspaces.isPersonal,
       role: workspaceMembers.role,
       ownerName: user.name,
+      hasPublicLink: sql<boolean>`(${workspaces.publicLinkCode} is not null)`,
       memberCount: sql<number>`(select count(*)::int from workspace_members m where m.workspace_id = ${workspaces.id})`,
       fileCount: sql<number>`(select count(*)::int from videos v where v.workspace_id = ${workspaces.id} and v.status = 'ready')`,
       totalBytes: sql<number>`(select coalesce(sum(v.size_bytes), 0)::float8 from videos v where v.workspace_id = ${workspaces.id} and v.status = 'ready')`,
@@ -89,6 +92,7 @@ export async function listMyWorkspaces(userId: string): Promise<WorkspaceSummary
     .then((rows) =>
       rows.map(({ memberNamesJoined, ...row }) => ({
         ...row,
+        hasPublicLink: Boolean(row.hasPublicLink),
         totalBytes: Number(row.totalBytes),
         memberNames: memberNamesJoined ? memberNamesJoined.split("|") : [],
       })),
@@ -105,6 +109,7 @@ export async function getMembership(userId: string, workspaceId: string) {
       isPersonal: workspaces.isPersonal,
       ownerId: workspaces.ownerId,
       inviteCode: workspaces.inviteCode,
+      publicLinkCode: workspaces.publicLinkCode,
       role: workspaceMembers.role,
     })
     .from(workspaceMembers)
@@ -289,7 +294,7 @@ export async function resetInviteCode(actorId: string, workspaceId: string) {
 
 /** What the invite page shows. Null for unknown codes and Personal workspaces. */
 export async function getInvite(code: string) {
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(code)) return null;
+  if (!SHARE_CODE_PATTERN.test(code)) return null;
   const [row] = await getDb()
     .select({
       id: workspaces.id,
@@ -312,6 +317,36 @@ export async function joinWorkspace(userId: string, code: string) {
     .values({ workspaceId: invite.id, userId, role: "member" })
     .onConflictDoNothing();
   return { workspaceId: invite.id };
+}
+
+/* ------------------------------------------------------------------ */
+/* Public photo link                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Share codes are random, URL-safe and hard to guess (18 random bytes). */
+export const SHARE_CODE_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Turns on the public photo link (/s/<code>), so anyone with it can see the
+ * workspace's photos without an account. Owners only, shared workspaces only.
+ * With `reset`, a new link replaces the current one, which stops working.
+ */
+export async function enablePublicLink(actorId: string, workspaceId: string, { reset = false } = {}) {
+  const membership = await requireWorkspace(actorId, workspaceId, { owner: true });
+  if (membership.isPersonal) {
+    throw new HttpError(400, "Your Personal workspace is private. Put the photos in a shared workspace to share them with a link.");
+  }
+  if (membership.publicLinkCode && !reset) return { code: membership.publicLinkCode };
+  const code = newInviteCode();
+  await getDb().update(workspaces).set({ publicLinkCode: code }).where(eq(workspaces.id, workspaceId));
+  return { code };
+}
+
+/** Turns the public link off: it stops working at once. Owners only. */
+export async function disablePublicLink(actorId: string, workspaceId: string) {
+  await requireWorkspace(actorId, workspaceId, { owner: true });
+  await getDb().update(workspaces).set({ publicLinkCode: null }).where(eq(workspaces.id, workspaceId));
+  return { code: null };
 }
 
 /** Number of ready files in a workspace (for headers). */
